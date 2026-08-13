@@ -2042,7 +2042,113 @@ button {
 }
 
 .settings-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--ow-success-text);
+}
+
+.settings-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ow-danger);
+}
+
+.agent-install-section {
+  max-width: 900px;
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-md);
+  background: var(--ow-surface-alt);
+  padding: var(--ow-space-md);
+}
+
+.agent-install-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--ow-space-md);
+}
+
+.agent-install-header > div {
+  display: grid;
+  gap: var(--ow-space-sm);
+}
+
+.settings-primary-action {
+  min-height: 34px;
+  border: 1px solid var(--ow-accent);
+  border-radius: var(--ow-radius-sm);
+  background: var(--ow-accent);
+  color: var(--ow-accent-text);
+  cursor: pointer;
+  padding: 0 12px;
+}
+
+.settings-primary-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.agent-tool-statuses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ow-space-sm);
+}
+
+.agent-tool-status {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-sm);
+  background: var(--ow-surface);
+  padding: 10px;
+}
+
+.agent-tool-status > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ow-space-sm);
+}
+
+.agent-tool-status span {
+  color: var(--ow-text-muted);
+  font-size: var(--ow-type-xs);
+  text-transform: capitalize;
+}
+
+.agent-tool-status p {
+  font-size: var(--ow-type-sm);
+}
+
+.agent-tool-status code {
+  overflow: hidden;
+  color: var(--ow-text-muted);
+  font-size: var(--ow-type-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-tool-status-installed {
+  border-color: color-mix(in srgb, var(--ow-success-text) 48%, var(--ow-border));
+}
+
+.agent-tool-status-stale,
+.agent-tool-status-conflict {
+  border-color: color-mix(in srgb, var(--ow-danger) 48%, var(--ow-border));
+}
+
+@media (max-width: 720px) {
+  .agent-install-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .agent-tool-statuses {
+    grid-template-columns: 1fr;
+  }
 }
 
 .agent-snippet-section {

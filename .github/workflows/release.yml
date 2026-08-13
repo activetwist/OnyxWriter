@@ -21,18 +21,22 @@ jobs:
             platform: macos-latest
             args: "--target aarch64-apple-darwin"
             rustTarget: "aarch64-apple-darwin"
+            sidecarTarget: "aarch64-apple-darwin"
           - name: Linux x64 packages
             platform: ubuntu-22.04
             args: "--bundles deb,rpm"
             rustTarget: ""
+            sidecarTarget: "x86_64-unknown-linux-gnu"
           - name: Windows x64 packages
             platform: windows-latest
             args: "--target x86_64-pc-windows-msvc"
             rustTarget: "x86_64-pc-windows-msvc"
+            sidecarTarget: "x86_64-pc-windows-msvc"
           - name: Windows ARM64 packages
             platform: windows-11-arm
             args: "--target aarch64-pc-windows-msvc"
             rustTarget: "aarch64-pc-windows-msvc"
+            sidecarTarget: "aarch64-pc-windows-msvc"
 
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +74,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Build and verify standalone agent sidecars
+        run: |
+          npm run agent:build -- --target ${{ matrix.sidecarTarget }}
+          npm run agent:verify -- --target ${{ matrix.sidecarTarget }}
 
       - name: Verify source
         run: |

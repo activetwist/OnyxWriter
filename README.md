@@ -18,7 +18,7 @@ Onyx Writer `0.1.15-alpha` is the current public alpha release. It is useful for
 - Interactive bundle graph with folders, documents, internal links, broken links, local physics, hover focus, and node selection.
 - JSONM-driven app theming with bundled design-system archetypes and local imports.
 - Developer-project safeguards for OKF bundles nested inside source repositories.
-- Governed local agent access through the `onyx` CLI and `onyx-mcp` stdio sidecar.
+- Governed local agent access through standalone `onyx` CLI and `onyx-mcp` stdio executables bundled with the desktop application.
 - Experimental protected bundle storage with local encryption, passphrase-gated desktop unlock/edit/save, protected document/folder CRUD, protected-copy creation, and CLI workflows.
 
 ## Downloads
@@ -87,6 +87,8 @@ Onyx Writer does not create `.onyxwriter`, `.obsidian`, or other hidden app-priv
 For agentic IDE workflows, Onyx Writer can also be used as a private document observability surface in a `.plandocs` bundle. See [docs/guides/onyx-agent-authoring.md](docs/guides/onyx-agent-authoring.md) for portable Codex, Claude, Cursor, and Windsurf authoring instructions.
 
 The `onyx` CLI and `onyx-mcp` stdio sidecar expose governed local bundle operations for agents and scripts. See [docs/guides/onyx-cli.md](docs/guides/onyx-cli.md) and [docs/guides/onyx-mcp.md](docs/guides/onyx-mcp.md).
+
+In the packaged macOS application, open **Settings → Agent Access** and choose **Install command-line tools**. Onyx Writer installs guarded user-owned links under `~/.local/bin` and generates MCP JSON using the bundled sidecar's absolute application path. The installed tools do not require Node.js or a source checkout.
 
 Protected bundle storage is experimental. Onyx Writer can create encrypted folder-backed protected bundles from Settings, prompt for the passphrase when a protected bundle is opened through the normal bundle picker, create a protected copy of the current standard bundle, and perform document/folder CRUD after unlock. Protected bundles store only encrypted manifests and encrypted document objects on disk. See [docs/guides/encrypted-bundles.md](docs/guides/encrypted-bundles.md).
 

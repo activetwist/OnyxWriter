@@ -1,6 +1,6 @@
 # Agent Access Release Notes
 
-ROU-057 introduces the first governed local agent-access surface for Onyx Writer.
+ROU-057 introduced the first governed local agent-access source surface. ROU-068 packages that surface as standalone executables and makes it usable from an installed Onyx Writer application.
 
 ## Included
 
@@ -9,6 +9,21 @@ ROU-057 introduces the first governed local agent-access surface for Onyx Writer
 - Governed bundle service primitives for local bundle operations.
 - Metadata-only audit log at `.onyx-agent-audit.jsonl`.
 - Agent Access settings tab with copyable setup snippets.
+- Standalone `onyx` and `onyx-mcp` executables bundled through Tauri `externalBin`.
+- Safe macOS Install/Repair action for user-owned `~/.local/bin` command links.
+- MCP configuration that points directly at the bundled sidecar.
+- Deterministic version reporting shared with application version `0.1.16`.
+
+## Local Installation
+
+1. Open **Settings → Agent Access** in the packaged desktop application.
+2. Choose **Install command-line tools**.
+3. Confirm both tools show `installed`.
+4. Open a fresh shell and run `onyx --version`.
+
+The install action never uses `sudo`, edits a shell profile, or overwrites a non-link/unrelated command. Stale links previously managed by another Onyx Writer application bundle can be repaired in place. The current operator's `~/.local/bin` directory is already on the login-shell `PATH`.
+
+MCP clients should use the absolute `onyx-mcp` path generated in Agent Access settings so configuration remains independent of shell `PATH` behavior.
 
 ## Scope
 
@@ -18,12 +33,15 @@ The first slice is local-only and intentionally lightweight:
 - no localhost port,
 - no background daemon,
 - no remote storage,
-- no encryption,
 - no account system.
+
+Protected/encrypted bundle commands remain part of the existing CLI surface; packaging does not change their storage or key-handling model.
 
 ## Known Limitations
 
-- CLI/MCP packaging into platform installers still needs release verification.
+- The locally installed macOS ARM64 build is ad-hoc signed. It is not Developer ID signed, notarized, or publicly published.
+- Public macOS distribution remains gated on the Apple Developer account, nested Developer ID signing, Hardened Runtime validation, and notarization.
+- Release-workflow mappings exist for macOS ARM64, Linux x64, Windows x64, and Windows ARM64, but only macOS ARM64 receives installed-runtime verification in ROU-068.
 - The Node agent runtime mirrors existing UI/Rust rules; deeper shared-core extraction can reduce drift later.
 - MCP client configuration differs by IDE, so the settings snippets are starting points.
 - Audit records are stored in the bundle root and should be reviewed before publishing a bundle if that metadata is sensitive.

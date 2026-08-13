@@ -1,8 +1,10 @@
+mod agent_access;
 mod design_system_fs;
 mod encrypted_storage;
 mod menu;
 mod okf_fs;
 
+use agent_access::{get_agent_access_status, install_agent_access};
 use design_system_fs::{
     delete_imported_design_system, list_imported_design_systems, read_design_system_import_file,
     read_design_system_settings, save_imported_design_system, write_design_system_settings,
@@ -30,6 +32,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_agent_access_status,
+            install_agent_access,
             list_workspace,
             directory_has_entries,
             inspect_workspace_folder,

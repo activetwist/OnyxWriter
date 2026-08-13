@@ -1,24 +1,70 @@
-import { Clipboard, TerminalSquare } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clipboard, TerminalSquare } from "lucide-react";
+import { getAgentAccessStatus, installAgentAccess, type AgentAccessStatus, type AgentToolStatus } from "../lib/agentAccess/api";
 
 interface AgentAccessSettingsProps {
   currentBundlePath: string;
 }
 
 export function AgentAccessSettings({ currentBundlePath }: AgentAccessSettingsProps) {
+  const [status, setStatus] = useState<AgentAccessStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const root = currentBundlePath || "/path/to/onyx-bundle";
-  const cliExample = `onyx bundle validate --root "${root}" --json`;
-  const mcpExample = JSON.stringify(
-    {
-      mcpServers: {
-        onyxwriter: {
-          command: "onyx-mcp",
-          args: ["--root", root],
+
+  useEffect(() => {
+    let active = true;
+    void getAgentAccessStatus()
+      .then((next) => {
+        if (active) setStatus(next);
+      })
+      .catch((reason) => {
+        if (active) setError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const cliExecutable = status?.cli.state === "installed"
+    ? "onyx"
+    : status?.cli.bundledPath
+      ? quoteShell(status.cli.bundledPath)
+      : "onyx";
+  const cliExample = `${cliExecutable} bundle validate --root ${quoteShell(root)} --json`;
+  const mcpExample = useMemo(
+    () => JSON.stringify(
+      {
+        mcpServers: {
+          onyxwriter: {
+            command: status?.mcp.bundledPath || "onyx-mcp",
+            args: ["--root", root],
+          },
         },
       },
-    },
-    null,
-    2,
+      null,
+      2,
+    ),
+    [root, status?.mcp.bundledPath],
   );
+  const installed = status?.cli.state === "installed" && status.mcp.state === "installed";
+  const canInstall = Boolean(status?.desktopAvailable && status.cli.bundledPath && status.mcp.bundledPath);
+
+  async function installTools() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await installAgentAccess();
+      setStatus(next);
+      setNotice("Command-line tools are ready in your user PATH.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="agent-access-settings">
@@ -31,6 +77,27 @@ export function AgentAccessSettings({ currentBundlePath }: AgentAccessSettingsPr
           Onyx Writer exposes governed local bundle operations through the CLI and an MCP stdio sidecar. These tools do not open a port, run
           a background server, or grant raw filesystem writes.
         </p>
+      </section>
+      <section className="settings-section agent-install-section">
+        <div className="agent-install-header">
+          <div>
+            <h3>Bundled command-line tools</h3>
+            <p>
+              {status?.desktopAvailable
+                ? `Version ${status.version} · installs links in ${status.binDir}`
+                : "Open this setting in the packaged desktop application to install bundled tools."}
+            </p>
+          </div>
+          <button className="settings-primary-action" type="button" disabled={!canInstall || busy} onClick={() => void installTools()}>
+            {busy ? "Installing…" : installed ? "Repair command links" : "Install command-line tools"}
+          </button>
+        </div>
+        <div className="agent-tool-statuses" aria-label="Agent tool installation status">
+          {status ? <ToolStatus tool={status.cli} /> : <p>Inspecting bundled tools…</p>}
+          {status ? <ToolStatus tool={status.mcp} /> : null}
+        </div>
+        {notice ? <p className="settings-status" role="status"><CheckCircle2 size={15} />{notice}</p> : null}
+        {error ? <p className="settings-error" role="alert"><AlertTriangle size={15} />{error}</p> : null}
       </section>
       <section className="settings-section">
         <h3>Allowed Bundle</h3>
@@ -50,6 +117,19 @@ export function AgentAccessSettings({ currentBundlePath }: AgentAccessSettingsPr
   );
 }
 
+function ToolStatus({ tool }: { tool: AgentToolStatus }) {
+  return (
+    <div className={`agent-tool-status agent-tool-status-${tool.state}`}>
+      <div>
+        <strong>{tool.name}</strong>
+        <span>{tool.state}</span>
+      </div>
+      <p>{tool.message}</p>
+      <code>{tool.installPath}</code>
+    </div>
+  );
+}
+
 function Snippet({ title, value }: { title: string; value: string }) {
   return (
     <section className="settings-section agent-snippet-section">
@@ -62,4 +142,8 @@ function Snippet({ title, value }: { title: string; value: string }) {
       <pre className="agent-snippet">{value}</pre>
     </section>
   );
+}
+
+function quoteShell(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }

@@ -25,6 +25,7 @@ import {
   writeEncryptedDocument,
 } from "../src/lib/storage/encryptedFolder.mjs";
 import { openSealedBundle, readSealedDocument, sealDirectoryBundle, updateSealedDocument } from "../src/lib/storage/sealedBundle.mjs";
+import { ONYX_VERSION } from "../src/lib/onyx-core/version.mjs";
 
 const args = parseArgs(process.argv.slice(2));
 
@@ -38,6 +39,7 @@ try {
 
 async function dispatch({ positionals, flags }) {
   const [group, action] = positionals;
+  if (flags.version || group === "version") return ONYX_VERSION;
   if (!group || flags.help || group === "help") return help();
   if (group === "encrypted" && action === "init") {
     return initializeEncryptedFolder(requireRoot(flags), requirePassphrase(flags), {
@@ -187,6 +189,7 @@ function help() {
   return `Onyx Writer CLI
 
 Usage:
+  onyx --version
   onyx bundle info --root .plandocs [--json]
   onyx bundle tree --root .plandocs [--json]
   onyx bundle validate --root .plandocs [--json]

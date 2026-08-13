@@ -17,6 +17,7 @@ import {
   updateDocument,
   validateBundle,
 } from "../lib/onyx-core/nodeRuntime.mjs";
+import { ONYX_VERSION } from "../lib/onyx-core/version.mjs";
 
 const ROOT = parseRoot(process.argv.slice(2));
 
@@ -80,7 +81,7 @@ async function handleRequest(request) {
   if (method === "initialize") {
     return {
       protocolVersion: params.protocolVersion ?? "2025-11-25",
-      serverInfo: { name: "onyxwriter", version: "0.1.0-agent" },
+      serverInfo: { name: "onyxwriter", version: ONYX_VERSION },
       capabilities: { tools: {}, resources: {} },
     };
   }

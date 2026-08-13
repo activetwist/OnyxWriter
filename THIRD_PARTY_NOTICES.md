@@ -9,6 +9,7 @@ Onyx Writer is distributed under the MIT License. The first release line is desi
 - React: MIT.
 - Vite: MIT.
 - TypeScript: Apache-2.0.
+- Bun: MIT. The standalone `onyx` and `onyx-mcp` executables embed the Bun runtime; Bun's upstream distribution includes third-party components governed by its repository notices.
 
 ## Editing
 

@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error The governed Node runtime is intentionally .mjs so CLI/MCP can run without a TypeScript loader.
 import { checkLinks, createDocument, movePath, OnyxCoreError, readDocument, refreshManagedIndexes, updateDocument, validateBundle } from "../src/lib/onyx-core/nodeRuntime.mjs";
+// @ts-expect-error Version metadata is shared by the source and compiled agent entrypoints.
+import { ONYX_VERSION } from "../src/lib/onyx-core/version.mjs";
 
 const roots: string[] = [];
 
@@ -57,6 +59,12 @@ describe("governed Onyx agent access", () => {
     expect(JSON.parse(validate.stdout).ok).toBe(true);
   });
 
+  it("reports the application version through the CLI", async () => {
+    const result = await runNode(["bin/onyx.mjs", "--version"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(ONYX_VERSION);
+  });
+
   it("serves MCP stdio tool calls without opening a server", async () => {
     const root = await tempBundle();
     const proc = spawn(process.execPath, ["src/mcp/onyx-mcp.mjs", "--root", root], {
@@ -77,6 +85,7 @@ describe("governed Onyx agent access", () => {
     proc.kill();
 
     expect(responses).toHaveLength(3);
+    expect((responses[0] as { result?: { serverInfo?: { version?: string } } }).result?.serverInfo?.version).toBe(ONYX_VERSION);
     const createPayload = parseMcpText(responses[1]);
     const validatePayload = parseMcpText(responses[2]);
     expect(JSON.stringify(createPayload)).toContain("mcp.md");

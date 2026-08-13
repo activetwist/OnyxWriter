@@ -9,7 +9,20 @@ npm run tauri:check
 npm run tauri:build
 ```
 
-`npm run tauri:check` runs a Rust compile check against `src-tauri/Cargo.toml`. `npm run tauri:build` runs the production web build and then creates the Tauri desktop build and active platform bundles.
+`npm run tauri:check` runs a Rust compile check against `src-tauri/Cargo.toml`. `npm run tauri:build` first compiles and verifies the standalone agent sidecars, runs the production web build, and then creates the Tauri desktop build and active platform bundles.
+
+## Bundled Agent Sidecars
+
+The desktop application bundles `onyx` and `onyx-mcp` through Tauri `bundle.externalBin`. Both are standalone executables and do not require Node.js or a source checkout after installation.
+
+```sh
+npm run agent:build
+npm run agent:verify
+```
+
+The build script accepts only the active release targets: macOS ARM64, Linux x64, Windows x64, and Windows ARM64. It emits Tauri's target-triple-suffixed build inputs under `src-tauri/binaries/`; those generated executables are ignored by Git. Missing, partial, wrong-architecture, non-executable, or stale-version artifacts fail verification before packaging.
+
+The release workflow installs the compiler pinned by `package-lock.json`, explicitly builds the matrix target, verifies the executable header, and performs host runtime checks before Tauri packaging. macOS Intel is not an active release target.
 
 ## Naming and Icons
 
@@ -31,4 +44,6 @@ App settings are not bundle content. Imported JSONM systems and the active desig
 
 ## Signing and Notarization
 
-Signing and notarization are intentionally deferred until the first release candidate. The codebase now has product naming and platform icon assets in place, but certificate selection, Apple notarization setup, and Windows signing should be handled as a release-operations task.
+Local macOS builds use the ad-hoc identity. Because the sidecars are nested executable code, they are signed before the outer application bundle and verified recursively after packaging. Ad-hoc signing is suitable only for local operation and may require explicit launch approval.
+
+Public macOS distribution remains credential-gated: Developer ID Application signing, Hardened Runtime entitlements if the embedded runtime proves they are required, secure timestamps, notarization, and post-notarization verification must be handled by release operations once the Apple account and credentials are available. Windows signing is also outside the local-build milestone.
