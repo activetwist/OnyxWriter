@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error The governed Node runtime is intentionally .mjs so CLI/MCP can run without a TypeScript loader.
-import { checkLinks, createDocument, movePath, OnyxCoreError, readDocument, refreshManagedIndexes, updateDocument, validateBundle } from "../src/lib/onyx-core/nodeRuntime.mjs";
+import { bundleInfo, checkLinks, createDocument, deletePath, movePath, OnyxCoreError, readDocument, refreshManagedIndexes, updateDocument, validateBundle } from "../src/lib/onyx-core/nodeRuntime.mjs";
 // @ts-expect-error Version metadata is shared by the source and compiled agent entrypoints.
 import { ONYX_VERSION } from "../src/lib/onyx-core/version.mjs";
 
@@ -65,6 +65,64 @@ describe("governed Onyx agent access", () => {
     expect(result.stdout.trim()).toBe(ONYX_VERSION);
   });
 
+  it("reports a stable machine application version and OKF surface matrix", async () => {
+    const result = await runNode(["bin/onyx.mjs", "version", "--json"]);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: true,
+      application: { name: "Onyx Writer", version: "0.1.17" },
+      okf: { reads: ["0.1", "0.2"], authors: "0.2", preservesUnknownFrontmatter: true, explicitActorRequired: true },
+    });
+  });
+
+  it("reports the bundle's declared OKF version instead of synthesizing one", async () => {
+    const root = await tempBundle();
+    expect((await bundleInfo(root)).declaredOkfVersion).toBe("0.1");
+    await writeFile(path.join(root, "index.md"), "# Undeclared\n", "utf8");
+    expect((await bundleInfo(root)).declaredOkfVersion).toBe("undeclared");
+    await writeFile(path.join(root, "index.md"), '---\nokf_version: "0.2"\n---\n\n# Index\n', "utf8");
+    expect((await bundleInfo(root)).declaredOkfVersion).toBe("0.2");
+  });
+
+  it("requires explicit actor-aware v0.2 creates and updates without upgrading legacy bundles", async () => {
+    const root = await tempBundle("0.2");
+    await expect(createDocument(root, "anonymous.md", { type: "Reference" })).rejects.toMatchObject({ code: "actor_required" });
+    await createDocument(root, "authored.md", {
+      type: "Reference",
+      title: "Authored",
+      actor: "human:test",
+      resource: "urn:test:authored",
+      tags: ["test"],
+      verified: { by: "process:review", at: "2026-08-07T20:00:00Z" },
+      sources: [{ resource: "https://example.com/source", id: "source" }],
+      usageWindow: { from: "2026-08-01", to: "2026-08-07" },
+      status: "draft",
+      staleAfter: "2027-01-01",
+      now: "2026-08-07T19:00:00Z",
+    });
+    const first = await readDocument(root, "authored.md");
+    expect(first.contents).toContain("generated:");
+    expect(first.contents).toContain("human:test");
+    expect(first.contents).toContain("sources:");
+    await updateDocument(root, "authored.md", "# Body only\n", { actor: "process:updater", now: "2026-08-07T21:00:00Z" });
+    const updated = await readDocument(root, "authored.md");
+    expect(updated.contents).toContain("process:updater");
+    expect(updated.contents).toContain("urn:test:authored");
+
+    const legacy = await tempBundle("0.1");
+    await createDocument(legacy, "legacy.md", { type: "Reference", contents: "---\ntype: Reference\ntimestamp: 2026-01-01T00:00:00Z\n---\n\n# Legacy\n" });
+    expect((await readDocument(legacy, "legacy.md")).contents).not.toContain("generated:");
+  });
+
+  it("returns explicit reserved delete errors without removing the file", async () => {
+    const root = await tempBundle();
+    await expect(deletePath(root, "index.md", { caller: "test" })).rejects.toMatchObject({ code: "reserved" });
+    await expect(access(path.join(root, "index.md"))).resolves.toBeUndefined();
+    const cli = await runNode(["bin/onyx.mjs", "doc", "delete", "--root", root, "--path", "index.md", "--json"]);
+    expect(cli.status).toBe(65);
+    expect(JSON.parse(cli.stderr)).toMatchObject({ ok: false, code: "reserved" });
+  });
+
   it("serves MCP stdio tool calls without opening a server", async () => {
     const root = await tempBundle();
     const proc = spawn(process.execPath, ["src/mcp/onyx-mcp.mjs", "--root", root], {
@@ -86,6 +144,7 @@ describe("governed Onyx agent access", () => {
 
     expect(responses).toHaveLength(3);
     expect((responses[0] as { result?: { serverInfo?: { version?: string } } }).result?.serverInfo?.version).toBe(ONYX_VERSION);
+    expect((responses[0] as { result?: { capabilities?: { okf?: { authors?: string } } } }).result?.capabilities?.okf?.authors).toBe("0.2");
     const createPayload = parseMcpText(responses[1]);
     const validatePayload = parseMcpText(responses[2]);
     expect(JSON.stringify(createPayload)).toContain("mcp.md");
@@ -93,10 +152,10 @@ describe("governed Onyx agent access", () => {
   });
 });
 
-async function tempBundle(): Promise<string> {
+async function tempBundle(version = "0.1"): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "onyx-agent-"));
   roots.push(root);
-  await writeFile(path.join(root, "index.md"), "---\nokf_version: \"0.1\"\n---\n\n# Index\n", "utf8");
+  await writeFile(path.join(root, "index.md"), `---\nokf_version: "${version}"\n---\n\n# Index\n`, "utf8");
   return root;
 }
 

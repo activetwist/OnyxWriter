@@ -56,7 +56,7 @@ describe("index manager", () => {
   });
 
   it("keeps frontmatter root-only in default index content", () => {
-    expect(defaultIndexContent(tree, "")).toContain('okf_version: "0.1"');
+    expect(defaultIndexContent(tree, "")).toContain('okf_version: "0.2"');
     expect(defaultIndexContent(tree, "tables")).not.toContain("okf_version");
   });
 });

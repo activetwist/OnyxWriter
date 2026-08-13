@@ -4,6 +4,13 @@
 
 It is intended for humans, scripts, CI, and local agents that prefer CLI execution over MCP. It requires an explicit bundle root and uses the same local authoring rules as Onyx Writer: safe paths, reserved-file protection, OKF validation, link repair, and deterministic index refresh.
 
+```text
+Reads: OKF 0.1, 0.2
+Authors: OKF 0.2
+```
+
+`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.17` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
+
 ## Examples
 
 ```sh
@@ -20,6 +27,7 @@ npm run onyx -- doc create \
   --path briefs/new-brief.md \
   --type brief \
   --title "New Brief" \
+  --actor human:your-id \
   --json
 ```
 
@@ -37,6 +45,7 @@ npm run onyx -- doc update \
   --path briefs/new-brief.md \
   --content-file /tmp/new-brief.md \
   --expected-hash SHA256_FROM_READ \
+  --actor process:your-updater \
   --json
 ```
 
@@ -69,6 +78,22 @@ npm run onyx -- graph export --root .plandocs --json
 - `3`: stale-write conflict.
 - `64`: command usage error.
 - `65`: unsafe path or reserved-file operation.
+
+## OKF v0.2 Metadata
+
+Create/update accept `--actor`, `--resource`, `--tags-json`, `--verified-json`, `--sources-json`, `--usage-window-json`, `--status`, and `--stale-after`. When a bundle declares 0.2, an explicit valid actor is required and `generated.at` is refreshed. These options do not silently upgrade a 0.1 or undeclared bundle.
+
+## Explicit Migration
+
+Migration supports standard directory bundles only and is not an open/save side effect:
+
+```sh
+onyx migrate plan --root ./legacy --timestamp-mode leave --json > plan.json
+onyx migrate apply --root ./legacy --plan-file plan.json --confirm --confirm-plan-hash PLAN_HASH --json
+onyx migrate restore --recovery-dir ./legacy-migration-0.1-to-0.2 --target /tmp/legacy-restore-drill --confirm --json
+```
+
+The default `leave` mode preserves legacy timestamps. `authorship` and `review` require a `human:<id>` actor; per-document overrides are accepted through `--per-document-json`. Apply refuses a changed source or existing recovery path, verifies a complete external recovery copy before mutation, and writes a report plus restore runbook.
 
 ## Audit Log
 

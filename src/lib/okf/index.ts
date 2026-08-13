@@ -3,3 +3,7 @@ export * from "./frontmatter";
 export * from "./markdown";
 export * from "./links";
 export * from "./validator";
+export * from "./capabilities";
+export * from "./v02";
+export * from "./actor";
+export * from "./authoring";

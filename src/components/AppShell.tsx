@@ -15,6 +15,8 @@ import { ProtectedBundleUnlockDialog } from "./ProtectedBundleUnlockDialog";
 import { ProjectBundleDialog } from "./ProjectBundleDialog";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 import { UpdateSettings } from "./UpdateSettings";
+import { OkfAuthoringSettings } from "./OkfAuthoringSettings";
+import { OkfMigrationDialog } from "./OkfMigrationDialog";
 import { ValidationPanel } from "./ValidationPanel";
 import { WorkspaceLauncher } from "./WorkspaceLauncher";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -65,10 +67,15 @@ import {
   isOpenableExternalHref,
   normalizeOpenableExternalHref,
   parseOkfDocument,
+  declaredOkfVersion,
+  loadStoredActor,
+  prepareDocumentForWrite,
   relativeMarkdownHref,
   resolveInternalLink,
   serializeOkfDocument,
   validateOkfText,
+  storeActor,
+  type OkfDeclaredVersion,
 type ValidationResult,
 } from "../lib/okf";
 import {
@@ -126,6 +133,8 @@ const SAMPLE_DRAWER_ROOT = SAMPLE_BUNDLE_ROOT;
 
 const SETTINGS_TABS: SettingsTab[] = [
   { id: "drawers", label: "Bundles" },
+  { id: "okf-authoring", label: "OKF Authoring" },
+  { id: "okf-migration", label: "OKF Migration" },
   { id: "design-system", label: "Design System" },
   { id: "encrypted-storage", label: "Protected Bundles" },
   { id: "agent-access", label: "Agent Access" },
@@ -323,6 +332,9 @@ export function AppShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("drawers");
+  const [okfActor, setOkfActor] = useState(() => loadStoredActor());
+  const [bundleOkfVersion, setBundleOkfVersion] = useState<OkfDeclaredVersion>("undeclared");
+  const [migrationOpen, setMigrationOpen] = useState(false);
   const [visualEditor, setVisualEditor] = useState<Editor | null>(null);
   const [showSystemFiles, setShowSystemFiles] = useState(() => localStorage.getItem("onyxwriter.showSystemFiles") === "true");
   const [explorerCollapsed, setExplorerCollapsed] = useState(() => localStorage.getItem("onyxwriter.explorerCollapsed") === "true");
@@ -505,7 +517,9 @@ export function AppShell() {
           }
         }),
       );
-      setGraphDocuments(Object.fromEntries(entries));
+      const encryptedDocuments = Object.fromEntries(entries);
+      setBundleOkfVersion(declaredOkfVersion(encryptedDocuments["index.md"]));
+      setGraphDocuments(encryptedDocuments);
       setState((current) => ({
         ...current,
         rootPath: info.rootPath,
@@ -529,6 +543,7 @@ export function AppShell() {
     setSplitDocument(null);
     setGraphOpen(false);
     setGraphDocuments(SAMPLE_DOCS);
+    setBundleOkfVersion("undeclared");
     setState((current) => ({
       ...current,
       rootPath: "",
@@ -761,6 +776,13 @@ export function AppShell() {
         setSelectedImagePath("");
         setGraphOpen(false);
         const tree = await refreshTree(path);
+        let declaredVersion: OkfDeclaredVersion = "undeclared";
+        try {
+          declaredVersion = declaredOkfVersion(await readWorkspaceFile(path, "index.md"));
+        } catch {
+          declaredVersion = "undeclared";
+        }
+        setBundleOkfVersion(declaredVersion);
         await loadGraphDocuments(path, tree);
         const shouldRestoreSession = options.restoreSession ?? true;
         const restored = shouldRestoreSession
@@ -806,6 +828,7 @@ export function AppShell() {
   const openWorkspace = useCallback(async () => {
     if (!isTauriRuntime()) {
       const validation = validateWithConfidence("tables/orders.md", SAMPLE_DOC, new Set(markdownPaths(SAMPLE_TREE)));
+      setBundleOkfVersion("0.1");
       setGraphDocuments(SAMPLE_DOCS);
       setState({
         ...initialWorkspaceState,
@@ -889,6 +912,12 @@ export function AppShell() {
     }
     const selected = await selectWorkspaceDirectory("Create Onyx Seed Bundle");
     if (!selected) return;
+    if (!okfActor) {
+      setSettingsOpen(true);
+      setSettingsTab("okf-authoring");
+      setState((current) => ({ ...current, status: "Set an explicit OKF author identity before creating a v0.2 seed bundle." }));
+      return;
+    }
     if (await directoryHasEntries(selected)) {
       const confirmed = window.confirm(
         "The selected folder is not empty. Creating the seed bundle may overwrite files with the same bundle-relative paths. Continue?",
@@ -896,14 +925,15 @@ export function AppShell() {
       if (!confirmed) return;
     }
     setState((current) => ({ ...current, status: "Creating seed bundle." }));
+    const authoredAt = new Date().toISOString();
     for (const file of SEED_DRAWER_FILES) {
-      await writeWorkspaceFile(selected, file.path, file.contents);
+      await writeWorkspaceFile(selected, file.path, prepareDocumentForWrite(file.path, file.contents, "0.2", okfActor, authoredAt));
     }
     const tree = await refreshTree(selected);
     await refreshManagedIndex(selected, tree);
     await openWorkspacePath(selected, { restoreSession: false });
     setState((current) => ({ ...current, status: `${SEED_DRAWER_TITLE} created.` }));
-  }, [openWorkspacePath, refreshManagedIndex, refreshTree]);
+  }, [okfActor, openWorkspacePath, refreshManagedIndex, refreshTree]);
 
   const selectPath = useCallback(
     async (path: string) => {
@@ -970,9 +1000,10 @@ export function AppShell() {
           : current,
       );
       try {
+        const writeRaw = prepareDocumentForWrite(path, raw, bundleOkfVersion, okfActor);
         let encryptedWrite = false;
         if (encryptedSession && rootPath === encryptedSession.rootPath) {
-          const written = await writeEncryptedWorkspaceFile(rootPath, encryptedSession.passphrase, path, raw);
+          const written = await writeEncryptedWorkspaceFile(rootPath, encryptedSession.passphrase, path, writeRaw);
           encryptedWrite = true;
           setEncryptedSession((current) =>
             current && current.rootPath === rootPath
@@ -980,17 +1011,19 @@ export function AppShell() {
               : current,
           );
         } else {
-          await writeWorkspaceFile(rootPath, path, raw);
+          await writeWorkspaceFile(rootPath, path, writeRaw);
         }
         setState((current) => {
           if (current.rootPath !== rootPath) return current;
           const openDocuments = current.openDocuments.map((document) => {
             if (document.path !== path) return document;
-            return document.raw === raw ? { ...document, dirty: false } : document;
+            return document.raw === raw
+              ? { ...document, raw: writeRaw, dirty: false, validation: validateWithConfidence(path, writeRaw, knownPaths) }
+              : document;
           });
           if (current.openDocument?.path !== path) return { ...current, openDocuments };
           const openDocument = openDocuments.find((document) => document.path === path) ?? current.openDocument;
-          if (openDocument.raw !== raw) return { ...current, openDocuments, saveStatus: "dirty", status: "Unsaved changes." };
+          if (openDocument.raw !== writeRaw) return { ...current, openDocuments, saveStatus: "dirty", status: "Unsaved changes." };
           return {
             ...current,
             openDocuments,
@@ -999,6 +1032,7 @@ export function AppShell() {
             status: "Saved.",
           };
         });
+        setGraphDocuments((current) => ({ ...current, [path]: writeRaw }));
         const tree = encryptedWrite && encryptedSession ? encryptedTreeFromInfo(await listEncryptedWorkspace(rootPath, encryptedSession.passphrase)) : await listWorkspace(rootPath);
         setState((current) => (current.rootPath === rootPath ? { ...current, tree } : current));
         setGraphDocuments((current) => ({ ...current, [path]: raw }));
@@ -1014,7 +1048,7 @@ export function AppShell() {
         );
       }
     },
-    [encryptedSession],
+    [bundleOkfVersion, encryptedSession, knownPaths, okfActor],
   );
 
   useEffect(() => {
@@ -1270,12 +1304,16 @@ export function AppShell() {
     if (!state.rootPath || state.rootPath === SAMPLE_DRAWER_ROOT) return;
     const path = ensureMarkdownPath(input);
     if (knownPaths.has(path)) throw new Error(`Document already exists: ${path}`);
+    if (bundleOkfVersion === "0.2" && !okfActor) throw new Error("Set an explicit OKF author identity in Settings before creating a v0.2 concept.");
+    const contents = bundleOkfVersion === "0.2"
+      ? defaultConceptContents("Concept", "New Concept", okfActor)
+      : `---\ntype: Concept\ntitle: New Concept\ndescription: \ntags: []\n---\n\n# New Concept\n`;
     if (encryptedSession && state.rootPath === encryptedSession.rootPath) {
       const written = await createEncryptedWorkspaceFile(
         state.rootPath,
         encryptedSession.passphrase,
         path,
-        defaultConceptContents("Concept", "New Concept"),
+        contents,
         encryptedSession.generation,
       );
       const info = await listEncryptedWorkspace(state.rootPath, encryptedSession.passphrase);
@@ -1284,12 +1322,12 @@ export function AppShell() {
       await selectPath(path);
       return;
     }
-    await createWorkspaceMarkdownFile(state.rootPath, path, defaultConceptContents("Concept", "New Concept"));
+    await createWorkspaceMarkdownFile(state.rootPath, path, contents);
     const tree = await refreshTree(state.rootPath);
     await refreshManagedIndex(state.rootPath, tree);
     await refreshTree(state.rootPath);
     await selectPath(path);
-  }, [encryptedSession, knownPaths, refreshManagedIndex, refreshTree, selectPath, state.rootPath]);
+  }, [bundleOkfVersion, encryptedSession, knownPaths, okfActor, refreshManagedIndex, refreshTree, selectPath, state.rootPath]);
 
   const performCreateFolder = useCallback(async (input: string) => {
     if (!state.rootPath || state.rootPath === SAMPLE_DRAWER_ROOT) return;
@@ -1809,6 +1847,8 @@ export function AppShell() {
                       onOpenLink={openDocumentLink}
                       onVisualEditorChange={setVisualEditor}
                       linkSuggestions={linkSuggestions}
+                      declaredVersion={bundleOkfVersion}
+                      actor={okfActor}
                     />
                     <div className="split-pane">
                       <button className="split-close-button" type="button" onClick={() => setSplitDocument(null)} aria-label="Close split view">
@@ -1820,6 +1860,8 @@ export function AppShell() {
                         onChange={changeSplitRaw}
                         onOpenLink={openDocumentLink}
                         linkSuggestions={linkSuggestions}
+                        declaredVersion={bundleOkfVersion}
+                        actor={okfActor}
                       />
                     </div>
                   </div>
@@ -1831,6 +1873,8 @@ export function AppShell() {
                     onOpenLink={openDocumentLink}
                     onVisualEditorChange={setVisualEditor}
                     linkSuggestions={linkSuggestions}
+                    declaredVersion={bundleOkfVersion}
+                    actor={okfActor}
                   />
                 )}
               </Suspense>
@@ -1871,6 +1915,25 @@ export function AppShell() {
             onOpenRecentDrawer={openWorkspacePath}
             onShowSystemFilesChange={setSystemFilesVisible}
           />
+        ) : settingsTab === "okf-authoring" ? (
+          <OkfAuthoringSettings
+            actor={okfActor}
+            onSave={(actor) => {
+              setOkfActor(storeActor(actor));
+              setState((current) => ({ ...current, status: `OKF author identity saved as ${actor}.` }));
+            }}
+          />
+        ) : settingsTab === "okf-migration" ? (
+          <section className="settings-content okf-authoring-settings">
+            <div className="settings-intro">
+              <span className="eyebrow">Current declaration: {bundleOkfVersion}</span>
+              <h3>Explicit OKF migration</h3>
+              <p>Migration is never triggered by open, save, create, update, index refresh, protection, or MCP. It is available only for a standard directory bundle that declares OKF 0.1.</p>
+            </div>
+            <button className="primary-button" type="button" disabled={!state.rootPath || isEncryptedBundle || bundleOkfVersion !== "0.1"} onClick={() => setMigrationOpen(true)}>
+              Upgrade to OKF 0.2…
+            </button>
+          </section>
         ) : settingsTab === "design-system" && designState ? (
           <DesignSystemSettings
             systems={designState.systems}
@@ -1902,7 +1965,14 @@ export function AppShell() {
           <div className="settings-loading">Loading design systems.</div>
         )}
       </SettingsDialog>
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} bundleDeclaredVersion={bundleOkfVersion} />
+      <OkfMigrationDialog
+        open={migrationOpen}
+        rootPath={state.rootPath}
+        actor={okfActor}
+        onClose={() => setMigrationOpen(false)}
+        onApplied={() => openWorkspacePath(state.rootPath, { restoreSession: false })}
+      />
       {protectedUnlockRequest ? (
         <ProtectedBundleUnlockDialog
           rootPath={protectedUnlockRequest.rootPath}

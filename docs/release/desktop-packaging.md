@@ -15,6 +15,8 @@ npm run tauri:build
 
 The desktop application bundles `onyx` and `onyx-mcp` through Tauri `bundle.externalBin`. Both are standalone executables and do not require Node.js or a source checkout after installation.
 
+In 0.1.17 the bundled CLI also provides the desktop's explicit OKF migration engine. The desktop passes a reviewed plan to that exact bundled executable; it does not depend on a globally installed command or Node runtime.
+
 ```sh
 npm run agent:build
 npm run agent:verify

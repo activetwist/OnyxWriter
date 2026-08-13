@@ -13,6 +13,8 @@ When available, use Onyx Writer's governed local tools instead of writing files 
 
 Both surfaces require an explicit bundle root and enforce the Onyx bundle rules for safe paths, reserved files, OKF validation, link repair, deterministic indexes, and stale-write conflicts. See [onyx-cli.md](onyx-cli.md) and [onyx-mcp.md](onyx-mcp.md).
 
+Onyx Writer reads OKF 0.1 and 0.2 and authors OKF 0.2. A v0.2 writer must supply an explicit actor (`human:<id>`, `process:<id>`, or `producer/version`); Onyx Writer does not derive or invent identity. Existing 0.1 and undeclared bundles remain on their current declaration until an operator runs the named migration flow.
+
 ## Default Bundle Root
 
 Use this environment variable or plain instruction in agent sessions:
@@ -37,10 +39,11 @@ Use `.plandocs` as the Onyx Writer bundle root unless the user specifies another
 When creating or editing project knowledge documents:
 - Prefer the `onyx` CLI or `onyx-mcp` tools when they are available in the environment.
 - Treat `.plandocs` as a first-class workspace even though it is a hidden directory.
-- Create `.plandocs/index.md` if it does not exist.
+- Create `.plandocs/index.md` with `okf_version: "0.2"` for a new bundle if it does not exist.
 - Do not use `index.md` or `log.md` as concept documents; they are reserved system files.
 - Every non-reserved `.md` concept document must include parseable YAML frontmatter with a non-empty `type`.
 - Preserve user prose and unknown frontmatter fields.
+- Supply an explicit actor and stamp `generated: { by, at }` on meaningful v0.2 concept writes; do not add `generated` to a 0.1 or undeclared bundle as an implicit upgrade.
 - Do not edit content between `<!-- onyxwriter:index:start -->` and `<!-- onyxwriter:index:end -->`.
 - Prefer bundle-absolute Markdown links with `.md`, such as `/decisions/editor-storage.md`.
 - Avoid Obsidian-style `[[wikilinks]]`.
@@ -63,7 +66,7 @@ The root `index.md` may declare the OKF version and should reserve a managed reg
 
 ```markdown
 ---
-okf_version: "0.1"
+okf_version: "0.2"
 ---
 
 # Index
@@ -89,7 +92,8 @@ title: Example Concept
 description: Short plain-language summary.
 tags:
   - planning
-timestamp: "2026-06-17"
+generated: { by: human:example-author, at: 2026-08-07T20:00:00Z }
+status: stable
 ---
 ```
 
@@ -184,7 +188,7 @@ title: Example Concept
 description: One-sentence explanation of the concept.
 tags:
   - example
-timestamp: "2026-06-17"
+generated: { by: human:example-author, at: 2026-08-07T20:00:00Z }
 ---
 
 # Example Concept
@@ -206,7 +210,7 @@ description: Decision record for how project documents are stored.
 tags:
   - decision
   - storage
-timestamp: "2026-06-17"
+generated: { by: human:example-author, at: 2026-08-07T20:00:00Z }
 ---
 
 # Storage Directory Strategy
@@ -234,7 +238,7 @@ description: Working plan for the next release.
 tags:
   - plan
   - release
-timestamp: "2026-06-17"
+generated: { by: human:example-author, at: 2026-08-07T20:00:00Z }
 ---
 
 # Alpha Release Plan
@@ -267,7 +271,7 @@ title: OKF Editor Research
 description: Findings and open questions for editor behavior.
 tags:
   - research
-timestamp: "2026-06-17"
+generated: { by: human:example-author, at: 2026-08-07T20:00:00Z }
 ---
 
 # OKF Editor Research

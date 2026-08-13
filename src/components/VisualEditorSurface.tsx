@@ -1,9 +1,9 @@
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { markdownToVisual, visualHtmlToMarkdown } from "../lib/editor/markdownBridge";
+import { markdownToVisual, visualHtmlToOkf } from "../lib/editor/markdownBridge";
 import { extractMermaidBlocks } from "../lib/editor/mermaidBlocks";
 import { tiptapExtensions } from "../lib/editor/tiptap";
-import { parseOkfDocument, serializeOkfDocument } from "../lib/okf";
+import { parseOkfDocument } from "../lib/okf";
 import type { OpenDocumentState } from "../lib/state/workspaceStore";
 import { MermaidDiagram } from "./MermaidDiagram";
 import type { LinkSuggestion } from "./EditorToolbar";
@@ -57,8 +57,7 @@ export function VisualEditorSurface({ document, onChange, onOpenLink, onVisualEd
         onVisualEditorChange={onVisualEditorChange}
         linkSuggestions={linkSuggestions}
         onUpdate={(html) => {
-          const body = visualHtmlToMarkdown(html);
-          const raw = serializeOkfDocument({ frontmatter: parsed.frontmatter, body });
+          const raw = visualHtmlToOkf(document.path, document.raw, html);
           onChange(raw);
           return raw;
         }}

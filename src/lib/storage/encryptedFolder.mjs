@@ -10,6 +10,7 @@ import {
   unwrapBundleDataKey,
   wrapBundleDataKey,
 } from "../crypto/envelope.mjs";
+import { declaredOkfVersion, prepareStandaloneV02Document } from "../onyx-core/nodeRuntime.mjs";
 
 export const ENCRYPTED_FOLDER_HEADER = "onyx-encrypted-folder.json";
 export const ENCRYPTED_FOLDER_DIR = ".onyx-encrypted";
@@ -18,8 +19,8 @@ export const ENCRYPTED_OBJECTS_DIR = "objects";
 export const ENCRYPTED_TMP_DIR = "tmp";
 export const ENCRYPTED_FOLDER_VERSION = 1;
 
-const DEFAULT_INDEX = `---\ntype: Index\ntitle: Bundle Index\n---\n\n# Bundle Index\n\nThis encrypted Onyx Writer bundle is managed locally.\n`;
-const DEFAULT_LOG = `---\ntype: Log\ntitle: Bundle Log\n---\n\n# Bundle Log\n\n`;
+const DEFAULT_INDEX = `---\nokf_version: "0.2"\n---\n\n# Bundle Index\n\nThis protected Onyx Writer bundle is managed locally.\n`;
+const DEFAULT_LOG = `# Bundle Log\n\n`;
 
 export class OnyxStorageError extends Error {
   constructor(code, message, details = {}) {
@@ -115,9 +116,13 @@ export async function writeEncryptedDocument(root, passphrase, relativePath, con
       actualGeneration: remote.generation,
     });
   }
+  const declaredVersion = await encryptedDeclaredVersion(base);
+  const authoredContents = declaredVersion === "0.2"
+    ? prepareStandaloneV02Document(cleanPath, String(contents), { actor: options.actor, now: options.now })
+    : String(contents);
   const nextVersion = (remote.documents[cleanPath]?.version ?? 0) + 1;
   let nextManifest = { ...remote, documents: { ...remote.documents }, assets: { ...remote.assets } };
-  nextManifest = await putManifestDocument(base.rootPath, base.dataKey, nextManifest, cleanPath, String(contents), nextVersion);
+  nextManifest = await putManifestDocument(base.rootPath, base.dataKey, nextManifest, cleanPath, authoredContents, nextVersion);
   nextManifest.generation = remote.generation + 1;
   nextManifest.updatedAt = new Date().toISOString();
   await publishManifest(base.rootPath, base.dataKey, nextManifest);
@@ -127,6 +132,14 @@ export async function writeEncryptedDocument(root, passphrase, relativePath, con
     generation: nextManifest.generation,
     document: nextManifest.documents[cleanPath],
   };
+}
+
+async function encryptedDeclaredVersion(session) {
+  const entry = session.manifest.documents["index.md"];
+  if (!entry) return "undeclared";
+  const object = await readEncryptedObject(session.rootPath, entry.objectId);
+  const contents = decryptText(session.dataKey, object.envelope, `document:index.md:v${entry.version}`);
+  return declaredOkfVersion(contents);
 }
 
 export async function writeEncryptedAsset(root, passphrase, relativePath, bytes, options = {}) {

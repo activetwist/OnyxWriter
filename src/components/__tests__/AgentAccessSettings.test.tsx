@@ -102,7 +102,7 @@ function buttonByText(host: HTMLElement, text: string): HTMLButtonElement {
 
 const bundledStatus: AgentAccessStatus = {
   desktopAvailable: true,
-  version: "0.1.16",
+  version: "0.1.17",
   binDir: "/Users/ultron/.local/bin",
   cli: tool("onyx", "bundled"),
   mcp: tool("onyx-mcp", "bundled"),

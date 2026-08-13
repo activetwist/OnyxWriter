@@ -22,8 +22,8 @@ const FORMAT: &str = "onyx.encrypted-folder";
 const MANIFEST_FORMAT: &str = "onyx.encrypted-folder.manifest";
 const VERSION: u8 = 1;
 
-const DEFAULT_INDEX: &str = "---\ntype: Index\ntitle: Bundle Index\n---\n\n# Bundle Index\n\nThis encrypted Onyx Writer bundle is managed locally.\n";
-const DEFAULT_LOG: &str = "---\ntype: Log\ntitle: Bundle Log\n---\n\n# Bundle Log\n\n";
+const DEFAULT_INDEX: &str = "---\nokf_version: \"0.2\"\n---\n\n# Bundle Index\n\nThis protected Onyx Writer bundle is managed locally.\n";
+const DEFAULT_LOG: &str = "# Bundle Log\n\n";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -1146,6 +1146,9 @@ mod tests {
         let read =
             read_encrypted_document(root.clone(), "secret".into(), "index.md".into()).unwrap();
         assert!(read.contents.contains("Bundle Index"));
+        assert!(read.contents.contains("okf_version: \"0.2\""));
+        let log = read_encrypted_document(root.clone(), "secret".into(), "log.md".into()).unwrap();
+        assert!(!log.contents.starts_with("---"));
         let written = write_encrypted_document(
             root.clone(),
             "secret".into(),

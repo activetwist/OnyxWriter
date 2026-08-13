@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { decryptJson, encryptJson, generateBundleDataKey, sha256Hex, unwrapBundleDataKey, wrapBundleDataKey } from "../crypto/envelope.mjs";
+import { declaredOkfVersion, prepareStandaloneV02Document } from "../onyx-core/nodeRuntime.mjs";
 
 export const SEALED_BUNDLE_VERSION = 1;
 
@@ -62,11 +63,16 @@ export async function readSealedDocument(targetFile, passphrase, relativePath) {
   return { path: cleanPath, contents: Buffer.from(file.data, "base64").toString("utf8"), hash: file.hash };
 }
 
-export async function updateSealedDocument(targetFile, passphrase, relativePath, contents) {
+export async function updateSealedDocument(targetFile, passphrase, relativePath, contents, options = {}) {
   const sealed = await openSealedBundle(targetFile, passphrase);
   const cleanPath = requireSafePath(relativePath);
   if (!cleanPath.endsWith(".md")) throw new OnyxSealedBundleError("invalid_path", "Sealed document path must end in .md.", { path: cleanPath });
-  const bytes = Buffer.from(String(contents), "utf8");
+  const indexFile = sealed.archive.files["index.md"];
+  const indexContents = indexFile?.kind === "document" ? Buffer.from(indexFile.data, "base64").toString("utf8") : undefined;
+  const authoredContents = declaredOkfVersion(indexContents) === "0.2"
+    ? prepareStandaloneV02Document(cleanPath, String(contents), { actor: options.actor, now: options.now })
+    : String(contents);
+  const bytes = Buffer.from(authoredContents, "utf8");
   const nextArchive = {
     ...sealed.archive,
     updatedAt: new Date().toISOString(),

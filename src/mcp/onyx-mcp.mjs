@@ -16,6 +16,7 @@ import {
   renamePath,
   updateDocument,
   validateBundle,
+  OKF_CAPABILITIES,
 } from "../lib/onyx-core/nodeRuntime.mjs";
 import { ONYX_VERSION } from "../lib/onyx-core/version.mjs";
 
@@ -31,12 +32,30 @@ const tools = [
     type: stringSchema("OKF type value."),
     title: stringSchema("Document title."),
     contents: stringSchema("Optional Markdown body."),
+    actor: stringSchema("Explicit acting identity; required when this bundle declares OKF v0.2."),
+    resource: stringSchema("Optional canonical resource URI."),
+    tags: { type: "array", items: { type: "string" }, description: "Optional short tags." },
+    generated: actorEventSchema("Optional generated input; by must match actor and at is refreshed on write."),
+    verified: { oneOf: [actorEventSchema(), { type: "array", items: actorEventSchema() }], description: "Verification event or event list." },
+    sources: sourcesSchema(),
+    usageWindow: usageWindowSchema(),
+    status: { type: "string", enum: ["draft", "stable", "deprecated"] },
+    staleAfter: stringSchema("Absolute YYYY-MM-DD freshness horizon."),
   }, ["path"]),
   tool("onyx.document.update", "Update a governed OKF Markdown document.", {
     path: stringSchema("Bundle-relative Markdown path."),
     contents: stringSchema("Markdown contents."),
     expectedHash: stringSchema("Optional current sha256 hash precondition."),
     expectedMtimeMs: { type: "number", description: "Optional current modified-time precondition." },
+    actor: stringSchema("Explicit acting identity; required when this bundle declares OKF v0.2."),
+    resource: stringSchema("Optional canonical resource URI."),
+    tags: { type: "array", items: { type: "string" } },
+    generated: actorEventSchema("Optional generated input; by must match actor and at is refreshed on write."),
+    verified: { oneOf: [actorEventSchema(), { type: "array", items: actorEventSchema() }] },
+    sources: sourcesSchema(),
+    usageWindow: usageWindowSchema(),
+    status: { type: "string", enum: ["draft", "stable", "deprecated"] },
+    staleAfter: stringSchema("Absolute YYYY-MM-DD freshness horizon."),
   }, ["path", "contents"]),
   tool("onyx.document.move", "Move a bundle path and repair links/indexes.", {
     from: stringSchema("Current bundle-relative path."),
@@ -82,7 +101,7 @@ async function handleRequest(request) {
     return {
       protocolVersion: params.protocolVersion ?? "2025-11-25",
       serverInfo: { name: "onyxwriter", version: ONYX_VERSION },
-      capabilities: { tools: {}, resources: {} },
+      capabilities: { tools: {}, resources: {}, okf: OKF_CAPABILITIES },
     };
   }
   if (method === "notifications/initialized") return {};
@@ -100,8 +119,8 @@ async function callTool(name, args) {
     : name === "onyx.bundle.validate" ? await validateBundle(root)
     : name === "onyx.bundle.tree" ? await listBundleTree(root)
     : name === "onyx.document.read" ? await readDocument(root, args.path)
-    : name === "onyx.document.create" ? await createDocument(root, args.path, { type: args.type, title: args.title, contents: args.contents, caller: "mcp" })
-    : name === "onyx.document.update" ? await updateDocument(root, args.path, args.contents, { expectedHash: args.expectedHash, expectedMtimeMs: args.expectedMtimeMs, caller: "mcp" })
+    : name === "onyx.document.create" ? await createDocument(root, args.path, { type: args.type, title: args.title, contents: args.contents, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, caller: "mcp" })
+    : name === "onyx.document.update" ? await updateDocument(root, args.path, args.contents, { expectedHash: args.expectedHash, expectedMtimeMs: args.expectedMtimeMs, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, caller: "mcp" })
     : name === "onyx.document.move" ? await movePath(root, args.from, args.to, { caller: "mcp" })
     : name === "onyx.document.rename" ? await renamePath(root, args.path, args.name, { caller: "mcp" })
     : name === "onyx.document.delete" ? await deletePath(root, args.path, { caller: "mcp" })
@@ -179,6 +198,48 @@ function tool(name, description, properties, required = []) {
 
 function stringSchema(description) {
   return { type: "string", description };
+}
+
+function actorEventSchema(description) {
+  return {
+    type: "object",
+    description,
+    properties: {
+      by: stringSchema("OKF actor identity."),
+      at: stringSchema("ISO 8601 datetime."),
+    },
+    required: ["by"],
+    additionalProperties: false,
+  };
+}
+
+function usageWindowSchema() {
+  return {
+    type: "object",
+    properties: { from: stringSchema("YYYY-MM-DD"), to: stringSchema("YYYY-MM-DD") },
+    required: ["from", "to"],
+    additionalProperties: false,
+  };
+}
+
+function sourcesSchema() {
+  return {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        resource: stringSchema("Required source resource or scope descriptor."),
+        id: stringSchema("Stable per-claim source key."),
+        title: stringSchema("Source title."),
+        author: stringSchema("Source actor."),
+        usage_count: { type: "number", minimum: 0 },
+        last_modified: stringSchema("YYYY-MM-DD"),
+        usage_window: usageWindowSchema(),
+      },
+      required: ["resource"],
+      additionalProperties: false,
+    },
+  };
 }
 
 function resource(uri, name, mimeType) {

@@ -15,6 +15,7 @@ import {
   renamePath,
   updateDocument,
   validateBundle,
+  OKF_CAPABILITIES,
 } from "../src/lib/onyx-core/nodeRuntime.mjs";
 import {
   checkEncryptedFolderConflicts,
@@ -26,6 +27,7 @@ import {
 } from "../src/lib/storage/encryptedFolder.mjs";
 import { openSealedBundle, readSealedDocument, sealDirectoryBundle, updateSealedDocument } from "../src/lib/storage/sealedBundle.mjs";
 import { ONYX_VERSION } from "../src/lib/onyx-core/version.mjs";
+import { applyOkfMigration, planOkfMigration, restoreOkfMigration } from "../src/lib/onyx-core/migration.mjs";
 
 const args = parseArgs(process.argv.slice(2));
 
@@ -39,7 +41,12 @@ try {
 
 async function dispatch({ positionals, flags }) {
   const [group, action] = positionals;
-  if (flags.version || group === "version") return ONYX_VERSION;
+  if (flags.version) return ONYX_VERSION;
+  if (group === "version") {
+    return flags.json
+      ? { ok: true, application: { name: "Onyx Writer", version: ONYX_VERSION }, okf: OKF_CAPABILITIES }
+      : `Onyx Writer ${ONYX_VERSION}\nReads: OKF ${OKF_CAPABILITIES.reads.join(", ")}\nAuthors: OKF ${OKF_CAPABILITIES.authors}`;
+  }
   if (!group || flags.help || group === "help") return help();
   if (group === "encrypted" && action === "init") {
     return initializeEncryptedFolder(requireRoot(flags), requirePassphrase(flags), {
@@ -53,6 +60,7 @@ async function dispatch({ positionals, flags }) {
   if (group === "encrypted" && action === "write") {
     return writeEncryptedDocument(requireRoot(flags), requirePassphrase(flags), requireFlag(flags, "path"), await contentFromFlags(flags, true), {
       expectedGeneration: flags["expected-generation"] === undefined ? undefined : Number(flags["expected-generation"]),
+      actor: flags.actor,
     });
   }
   if (group === "encrypted" && action === "conflicts") {
@@ -74,7 +82,27 @@ async function dispatch({ positionals, flags }) {
   }
   if (group === "sealed" && action === "read") return readSealedDocument(requireFlag(flags, "target"), requirePassphrase(flags), requireFlag(flags, "path"));
   if (group === "sealed" && action === "write") {
-    return updateSealedDocument(requireFlag(flags, "target"), requirePassphrase(flags), requireFlag(flags, "path"), await contentFromFlags(flags, true));
+    return updateSealedDocument(requireFlag(flags, "target"), requirePassphrase(flags), requireFlag(flags, "path"), await contentFromFlags(flags, true), { actor: flags.actor });
+  }
+  if (group === "migrate" && action === "plan") {
+    return planOkfMigration(requireRoot(flags), {
+      timestampMode: flags["timestamp-mode"] ?? "leave",
+      actor: flags.actor,
+      plannedAt: flags["planned-at"],
+      perDocument: jsonFlag(flags, "per-document-json") ?? {},
+    });
+  }
+  if (group === "migrate" && action === "apply") {
+    const plan = JSON.parse(await readFile(requireFlag(flags, "plan-file"), "utf8"));
+    return applyOkfMigration(requireRoot(flags), plan, {
+      confirm: flags.confirm === true || flags.confirm === "true",
+      confirmPlanHash: requireFlag(flags, "confirm-plan-hash"),
+      recoveryDirectory: flags["recovery-dir"],
+    });
+  }
+  if (group === "migrate" && action === "restore") {
+    if (!(flags.confirm === true || flags.confirm === "true")) throw new OnyxCoreError("usage", "Migration restore requires --confirm.");
+    return restoreOkfMigration(requireFlag(flags, "recovery-dir"), requireFlag(flags, "target"));
   }
   const root = requireRoot(flags);
   if (group === "bundle" && action === "info") return bundleInfo(root);
@@ -87,6 +115,7 @@ async function dispatch({ positionals, flags }) {
       type: flags.type,
       contents: await contentFromFlags(flags),
       caller: "cli",
+      ...metadataOptions(flags),
     });
   }
   if (group === "doc" && action === "update") {
@@ -94,6 +123,7 @@ async function dispatch({ positionals, flags }) {
       expectedHash: flags["expected-hash"],
       expectedMtimeMs: flags["expected-mtime-ms"] === undefined ? undefined : Number(flags["expected-mtime-ms"]),
       caller: "cli",
+      ...metadataOptions(flags),
     });
   }
   if (group === "doc" && action === "move") return movePath(root, requireFlag(flags, "from"), requireFlag(flags, "to"), { caller: "cli" });
@@ -104,6 +134,33 @@ async function dispatch({ positionals, flags }) {
   if (group === "graph" && action === "export") return graphSummary(root);
   if (group === "asset" && action === "import") return importAsset(root, requireFlag(flags, "source"), { caller: "cli" });
   throw new OnyxCoreError("usage", `Unknown command: ${[group, action].filter(Boolean).join(" ")}`);
+}
+
+function metadataOptions(flags) {
+  const generated = flags.actor || flags["generated-at"]
+    ? { by: flags.actor, at: flags["generated-at"] }
+    : undefined;
+  return {
+    actor: flags.actor,
+    resource: flags.resource,
+    tags: jsonFlag(flags, "tags-json"),
+    generated,
+    verified: jsonFlag(flags, "verified-json"),
+    sources: jsonFlag(flags, "sources-json"),
+    usageWindow: jsonFlag(flags, "usage-window-json"),
+    status: flags.status,
+    staleAfter: flags["stale-after"],
+  };
+}
+
+function jsonFlag(flags, key) {
+  const value = flags[key];
+  if (value === undefined || value === true) return undefined;
+  try {
+    return JSON.parse(String(value));
+  } catch (error) {
+    throw new OnyxCoreError("usage", `--${key} must contain valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 function parseArgs(argv) {
@@ -167,21 +224,22 @@ function writeResult(result, json) {
 }
 
 function writeError(error, json) {
+  const typedCode = error instanceof OnyxCoreError || (error && typeof error.code === "string") ? error.code : "error";
   const payload = {
     ok: false,
-    code: error instanceof OnyxCoreError ? error.code : "error",
+    code: typedCode,
     message: error instanceof Error ? error.message : String(error),
-    details: error instanceof OnyxCoreError ? error.details : undefined,
+    details: error && typeof error.details === "object" ? error.details : undefined,
   };
   if (json) process.stderr.write(`${JSON.stringify(payload, null, 2)}\n`);
   else process.stderr.write(`${payload.code}: ${payload.message}\n`);
 }
 
 function exitCodeFor(error) {
-  if (!(error instanceof OnyxCoreError)) return 1;
-  if (error.code === "conflict") return 3;
-  if (error.code === "usage") return 64;
-  if (error.code === "unsafe_path" || error.code === "reserved") return 65;
+  const code = error && typeof error.code === "string" ? error.code : "";
+  if (code === "conflict" || code === "source_changed" || code === "plan_stale") return 3;
+  if (code === "usage" || code === "confirmation_required") return 64;
+  if (code === "unsafe_path" || code === "reserved" || code.endsWith("_excluded")) return 65;
   return 1;
 }
 
@@ -190,12 +248,13 @@ function help() {
 
 Usage:
   onyx --version
+  onyx version [--json]
   onyx bundle info --root .plandocs [--json]
   onyx bundle tree --root .plandocs [--json]
   onyx bundle validate --root .plandocs [--json]
-  onyx doc create --root .plandocs --path notes/example.md --type note --title "Example"
+  onyx doc create --root .plandocs --path notes/example.md --type note --title "Example" --actor human:you
   onyx doc read --root .plandocs --path notes/example.md [--json]
-  onyx doc update --root .plandocs --path notes/example.md --content-file update.md [--expected-hash HASH]
+  onyx doc update --root .plandocs --path notes/example.md --content-file update.md --actor human:you [--expected-hash HASH]
   onyx doc move --root .plandocs --from notes/example.md --to archive/example.md
   onyx doc rename --root .plandocs --path notes/example.md --name renamed.md
   onyx doc delete --root .plandocs --path notes/example.md
@@ -209,13 +268,22 @@ Encrypted folder storage:
   onyx encrypted info --root ./RemoteEncrypted --passphrase "..." [--json]
   onyx encrypted list --root ./RemoteEncrypted --passphrase "..." [--json]
   onyx encrypted read --root ./RemoteEncrypted --passphrase "..." --path index.md [--json]
-  onyx encrypted write --root ./RemoteEncrypted --passphrase "..." --path notes/example.md --content-file update.md [--expected-generation N]
+  onyx encrypted write --root ./RemoteEncrypted --passphrase "..." --path notes/example.md --content-file update.md --actor human:you [--expected-generation N]
   onyx encrypted conflicts --root ./RemoteEncrypted --passphrase "..." --expected-generation N
 
 Sealed bundle prototype:
   onyx sealed create --source .plandocs --target bundle.onyxsealed --passphrase "..."
   onyx sealed info --target bundle.onyxsealed --passphrase "..."
   onyx sealed read --target bundle.onyxsealed --passphrase "..." --path index.md
-  onyx sealed write --target bundle.onyxsealed --passphrase "..." --path notes/example.md --content-file update.md
+  onyx sealed write --target bundle.onyxsealed --passphrase "..." --path notes/example.md --content-file update.md --actor human:you
+
+Explicit OKF migration (standard directory bundles only):
+  onyx migrate plan --root ./bundle --timestamp-mode leave --json
+  onyx migrate apply --root ./bundle --plan-file plan.json --confirm --confirm-plan-hash HASH [--recovery-dir PATH]
+  onyx migrate restore --recovery-dir PATH --target EMPTY_PATH --confirm
+
+OKF v0.2 metadata flags:
+  --actor ACTOR --resource URI --tags-json JSON --verified-json JSON --sources-json JSON
+  --usage-window-json JSON --status draft|stable|deprecated --stale-after YYYY-MM-DD
 `;
 }

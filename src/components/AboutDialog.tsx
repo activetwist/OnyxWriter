@@ -1,12 +1,14 @@
 import { X } from "lucide-react";
-import { ONYX_APP_LICENSE, ONYX_APP_NAME, ONYX_APP_REPOSITORY, ONYX_APP_VERSION } from "../lib/appInfo";
+import { ONYX_APP_LICENSE, ONYX_APP_NAME, ONYX_APP_REPOSITORY, ONYX_APP_VERSION, ONYX_OKF_CAPABILITIES } from "../lib/appInfo";
+import type { OkfDeclaredVersion } from "../lib/okf";
 
 interface AboutDialogProps {
   open: boolean;
   onClose: () => void;
+  bundleDeclaredVersion?: OkfDeclaredVersion;
 }
 
-export function AboutDialog({ open, onClose }: AboutDialogProps) {
+export function AboutDialog({ open, onClose, bundleDeclaredVersion = "undeclared" }: AboutDialogProps) {
   if (!open) return null;
 
   return (
@@ -30,6 +32,18 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
             <div>
               <dt>License</dt>
               <dd>{ONYX_APP_LICENSE}</dd>
+            </div>
+            <div>
+              <dt>Reads</dt>
+              <dd>OKF {ONYX_OKF_CAPABILITIES.reads.join(", ")}</dd>
+            </div>
+            <div>
+              <dt>Authors</dt>
+              <dd>OKF {ONYX_OKF_CAPABILITIES.authors}</dd>
+            </div>
+            <div>
+              <dt>This bundle declares</dt>
+              <dd>{bundleDeclaredVersion}</dd>
             </div>
             <div>
               <dt>Repository</dt>

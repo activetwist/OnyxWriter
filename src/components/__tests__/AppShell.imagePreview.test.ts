@@ -24,7 +24,9 @@ const workspaceApi = vi.hoisted(() => ({
     if (relativePath.endsWith(".png")) return Promise.resolve({ mimeType: "image/png", data: pngBytes });
     return Promise.reject(new Error(`Missing asset ${relativePath}`));
   }),
-  readWorkspaceFile: vi.fn(() => Promise.reject(new Error("Markdown should not be read for image preview."))),
+  readWorkspaceFile: vi.fn((_: string, relativePath: string) => relativePath === "index.md"
+    ? Promise.resolve('---\nokf_version: "0.2"\n---\n\n# Index\n')
+    : Promise.reject(new Error("Concept Markdown should not be read for image preview."))),
   renameWorkspacePath: vi.fn(() => Promise.resolve("")),
   revealWorkspacePath: vi.fn(() => Promise.resolve()),
   selectAndImportDrawerImage: vi.fn(() => Promise.resolve(null)),
@@ -73,7 +75,8 @@ describe("AppShell image preview", () => {
 
     await waitFor(() => host.querySelector('img[src^="data:image/svg+xml;base64,"]'));
     expect(workspaceApi.readWorkspaceAsset).toHaveBeenCalledWith("/tmp/Onyx-Test", "assets/images/diagram.svg");
-    expect(workspaceApi.readWorkspaceFile).not.toHaveBeenCalled();
+    expect(workspaceApi.readWorkspaceFile).toHaveBeenCalledTimes(1);
+    expect(workspaceApi.readWorkspaceFile).toHaveBeenCalledWith("/tmp/Onyx-Test", "index.md");
 
     await act(async () => {
       rowByTitle(host, "assets/images/pixel.png").click();

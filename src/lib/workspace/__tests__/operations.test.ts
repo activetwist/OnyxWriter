@@ -3,7 +3,14 @@ import { defaultConceptContents, destinationForMove, ensureMarkdownPath } from "
 
 describe("workspace operations", () => {
   it("creates default concept contents", () => {
-    expect(defaultConceptContents("Playbook", "Incident Response")).toContain("type: Playbook");
+    const contents = defaultConceptContents("Playbook", "Incident Response", "human:test", "2026-08-07T20:00:00Z");
+    expect(contents).toContain("type: Playbook");
+    expect(contents).toContain("generated: { by: human:test, at: 2026-08-07T20:00:00Z }");
+    expect(contents).not.toContain("timestamp:");
+  });
+
+  it("refuses anonymous v0.2 concept creation", () => {
+    expect(() => defaultConceptContents()).toThrow("explicit OKF actor");
   });
 
   it("normalizes markdown paths", () => {

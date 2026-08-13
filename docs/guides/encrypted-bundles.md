@@ -1,6 +1,6 @@
 # Protected Bundles Guide
 
-Protected bundle storage is experimental in the `v0.1.13-alpha` line. Keep recoverable backups until the feature graduates from alpha.
+Protected bundle storage remains experimental in the local `0.1.17` line. Keep recoverable backups until the feature graduates from alpha.
 
 ## What It Does
 
@@ -51,10 +51,13 @@ onyx encrypted write \
   --passphrase "keep-this-secret" \
   --path notes/example.md \
   --content-file update.md \
+  --actor human:your-id \
   --expected-generation 3
 ```
 
 If the remote manifest generation changed, the write fails with a conflict instead of overwriting.
+
+New protected bundles use an OKF v0.2 root index and a frontmatter-free log. v0.2 concept writes require an explicit actor and refresh `generated`. Protecting an existing 0.1 bundle preserves its declaration; existing protected/sealed bundles are explicitly excluded from the v0.1 migration command.
 
 ## Sealed Bundle Prototype
 
@@ -77,6 +80,8 @@ onyx sealed read --target bundle.onyxsealed --passphrase "keep-this-secret" --pa
 ```
 
 Sealed mode hides more structure but is less efficient for large bundles because the whole archive is rewritten.
+
+When a sealed archive declares OKF v0.2, `sealed write` also requires `--actor`. Sealing an existing directory does not rewrite or upgrade its content.
 
 ## Provider Responsibilities
 

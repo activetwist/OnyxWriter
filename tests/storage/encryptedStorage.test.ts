@@ -43,13 +43,16 @@ describe("encrypted folder storage", () => {
       expect(info.manifest.bundleName).toBe("Private Bundle");
       expect(info.manifest.documentCount).toBe(2);
 
-      const write = await writeEncryptedDocument(root, "correct horse battery staple", "notes/alpha.md", "---\ntype: note\ntitle: Alpha\n---\n\n# Alpha\n");
+      const write = await writeEncryptedDocument(root, "correct horse battery staple", "notes/alpha.md", "---\ntype: note\ntitle: Alpha\n---\n\n# Alpha\n", { actor: "human:test" });
       expect(write.generation).toBeGreaterThan(1);
 
       const reopened = await readEncryptedDocument(root, "correct horse battery staple", "notes/alpha.md");
       expect(reopened.contents).toContain("# Alpha");
       const listing = await listEncryptedFolder(root, "correct horse battery staple");
       expect(listing.documents).toContain("notes/alpha.md");
+      expect(reopened.contents).toContain("generated:");
+      expect((await readEncryptedDocument(root, "correct horse battery staple", "index.md")).contents).toContain('okf_version: "0.2"');
+      expect((await readEncryptedDocument(root, "correct horse battery staple", "log.md")).contents.startsWith("---")).toBe(false);
 
       await expect(readFile(path.join(root, "notes", "alpha.md"), "utf8")).rejects.toThrow();
       const objectFiles = await readObjectFiles(root);
@@ -64,7 +67,7 @@ describe("encrypted folder storage", () => {
     await withTempDir(async (root) => {
       await initializeEncryptedFolder(root, "open sesame");
       await expect(openEncryptedFolder(root, "wrong")).rejects.toThrow();
-      const write = await writeEncryptedDocument(root, "open sesame", "notes/missing.md", "---\ntype: note\n---\n\nmissing");
+      const write = await writeEncryptedDocument(root, "open sesame", "notes/missing.md", "---\ntype: note\n---\n\nmissing", { actor: "process:test" });
       await rm(path.join(root, ENCRYPTED_FOLDER_DIR, ENCRYPTED_OBJECTS_DIR, write.document.objectId));
       await expect(readEncryptedDocument(root, "open sesame", "notes/missing.md")).rejects.toMatchObject({ code: "missing_object" });
     });
@@ -74,10 +77,17 @@ describe("encrypted folder storage", () => {
     await withTempDir(async (root) => {
       await initializeEncryptedFolder(root, "sync-key");
       const base = await encryptedFolderInfo(root, "sync-key");
-      await writeEncryptedDocument(root, "sync-key", "notes/current.md", "---\ntype: note\n---\n\ncurrent", { expectedGeneration: base.manifest.generation });
+      await writeEncryptedDocument(root, "sync-key", "notes/current.md", "---\ntype: note\n---\n\ncurrent", { expectedGeneration: base.manifest.generation, actor: "process:test" });
       await expect(
-        writeEncryptedDocument(root, "sync-key", "notes/stale.md", "---\ntype: note\n---\n\nstale", { expectedGeneration: base.manifest.generation }),
+        writeEncryptedDocument(root, "sync-key", "notes/stale.md", "---\ntype: note\n---\n\nstale", { expectedGeneration: base.manifest.generation, actor: "process:test" }),
       ).rejects.toMatchObject({ code: "conflict" });
+    });
+  });
+
+  it("refuses anonymous writes to a new v0.2 encrypted folder", async () => {
+    await withTempDir(async (root) => {
+      await initializeEncryptedFolder(root, "secret");
+      await expect(writeEncryptedDocument(root, "secret", "notes/nope.md", "---\ntype: Note\n---\n")).rejects.toMatchObject({ code: "actor_required" });
     });
   });
 });
@@ -96,6 +106,20 @@ describe("sealed bundle prototype", () => {
       await updateSealedDocument(target, "sealed-key", "notes/new.md", "---\ntype: note\n---\n\n# New\n");
       expect((await readSealedDocument(target, "sealed-key", "notes/new.md")).contents).toContain("# New");
       await expect(openSealedBundle(target, "wrong")).rejects.toThrow();
+    });
+  });
+
+  it("requires actor-aware updates for sealed v0.2 concepts", async () => {
+    await withTempDir(async (root) => {
+      const source = path.join(root, "source-v02");
+      await mkdir(source, { recursive: true });
+      await writeFile(path.join(source, "index.md"), '---\nokf_version: "0.2"\n---\n\n# Source\n');
+      const target = path.join(root, "bundle-v02.onyxsealed");
+      await sealDirectoryBundle(source, target, "sealed-key");
+      const content = "---\ntype: Note\n---\n\n# New\n";
+      await expect(updateSealedDocument(target, "sealed-key", "notes/new.md", content)).rejects.toMatchObject({ code: "actor_required" });
+      await updateSealedDocument(target, "sealed-key", "notes/new.md", content, { actor: "human:test", now: "2026-08-07T20:00:00Z" });
+      expect((await readSealedDocument(target, "sealed-key", "notes/new.md")).contents).toContain("generated:");
     });
   });
 });

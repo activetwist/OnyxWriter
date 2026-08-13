@@ -8,6 +8,14 @@ export const INDEX_MANAGED_START = "<!-- onyxwriter:index:start -->";
 export const INDEX_MANAGED_END = "<!-- onyxwriter:index:end -->";
 
 const OKF_VERSION = "0.1";
+export const OKF_READ_VERSIONS = Object.freeze(["0.1", "0.2"]);
+export const OKF_AUTHOR_VERSION = "0.2";
+export const OKF_CAPABILITIES = Object.freeze({
+  reads: OKF_READ_VERSIONS,
+  authors: OKF_AUTHOR_VERSION,
+  preservesUnknownFrontmatter: true,
+  explicitActorRequired: true,
+});
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"]);
 const IGNORED_NAMES = new Set([
   ".git",
@@ -42,10 +50,14 @@ export async function bundleInfo(root) {
   const rootPath = await ensureRoot(root);
   const tree = await listBundleTree(rootPath);
   const markdownPaths = collectMarkdownPaths(tree, { includeSystemFiles: true });
+  const rootIndex = await fs.readFile(path.join(rootPath, "index.md"), "utf8").catch(() => undefined);
+  const declaredVersion = declaredOkfVersion(rootIndex);
   return {
     rootPath,
     name: path.basename(rootPath),
-    okfVersion: OKF_VERSION,
+    okfVersion: declaredVersion,
+    declaredOkfVersion: declaredVersion,
+    okfCapabilities: OKF_CAPABILITIES,
     markdownCount: markdownPaths.length,
     ignoredNames: [...IGNORED_NAMES].sort(),
     auditLog: AGENT_AUDIT_LOG,
@@ -102,10 +114,12 @@ export async function createDocument(root, relativePath, options = {}) {
   const exists = await pathExists(absolutePath);
   if (exists) throw new OnyxCoreError("exists", `Document already exists: ${cleanPath}`, { path: cleanPath });
   await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-  const contents = ensureConceptDocument(cleanPath, options.contents ?? "", {
+  let contents = ensureConceptDocument(cleanPath, options.contents ?? "", {
     type: options.type ?? "note",
     title: options.title ?? markdownTitleFallback(cleanPath),
   });
+  const declaredVersion = await bundleDeclaredVersion(rootPath);
+  if (declaredVersion === "0.2") contents = prepareStandaloneV02Document(cleanPath, contents, options);
   await atomicWriteText(absolutePath, contents);
   await refreshManagedIndexes(rootPath);
   await appendAudit(rootPath, {
@@ -123,10 +137,12 @@ export async function updateDocument(root, relativePath, contents, options = {})
   const cleanPath = requireMarkdownPath(relativePath, { allowReserved: false });
   const current = await readDocument(rootPath, cleanPath);
   assertWritePrecondition(current, options);
-  const nextContents = ensureConceptDocument(cleanPath, contents, {
-    type: options.type ?? "note",
-    title: options.title ?? markdownTitleFallback(cleanPath),
-  });
+  const supplied = String(contents ?? "");
+  let nextContents = supplied.replace(/\r\n/g, "\n").startsWith("---\n")
+    ? ensureConceptDocument(cleanPath, supplied, { type: options.type ?? "note", title: options.title ?? markdownTitleFallback(cleanPath) })
+    : replaceStandaloneDocumentBody(current.contents, supplied);
+  const declaredVersion = await bundleDeclaredVersion(rootPath);
+  if (declaredVersion === "0.2") nextContents = prepareStandaloneV02Document(cleanPath, nextContents, options);
   const absolutePath = await resolveExistingPath(rootPath, cleanPath);
   await atomicWriteText(absolutePath, nextContents);
   await refreshManagedIndexes(rootPath);
@@ -495,6 +511,141 @@ function ensureConceptDocument(relativePath, contents, defaults) {
   return `---\n${frontmatter}\n---\n\n${body.endsWith("\n") ? body : `${body}\n`}`;
 }
 
+export function prepareStandaloneV02Document(relativePath, raw, options = {}) {
+  if (documentKindForPath(relativePath) !== "concept") return String(raw);
+  const actor = String(options.actor ?? options.generated?.by ?? "").trim();
+  if (!isActor(actor)) throw new OnyxCoreError("actor_required", "An explicit OKF actor is required for v0.2 authoring.", { path: relativePath });
+  if (options.actor && options.generated?.by && options.actor !== options.generated.by) {
+    throw new OnyxCoreError("actor_mismatch", "actor and generated.by must identify the same writer.", { path: relativePath });
+  }
+  const now = options.now ?? new Date().toISOString();
+  if (!isIsoDateTime(now)) throw new OnyxCoreError("metadata_invalid", "generated.at must be an ISO 8601 datetime.", { path: relativePath });
+  const changes = {
+    ...(options.resource !== undefined ? { resource: options.resource } : {}),
+    ...(options.tags !== undefined ? { tags: options.tags } : {}),
+    generated: { by: actor, at: now },
+    ...(options.verified !== undefined ? { verified: validateVerifiedForWrite(options.verified, relativePath) } : {}),
+    ...(options.sources !== undefined ? { sources: validateSourcesForWrite(options.sources, relativePath) } : {}),
+    ...(options.usageWindow !== undefined || options.usage_window !== undefined
+      ? { usage_window: validateUsageWindowForWrite(options.usageWindow ?? options.usage_window, relativePath) }
+      : {}),
+    ...(options.status !== undefined ? { status: validateStatusForWrite(options.status, relativePath) } : {}),
+    ...(options.staleAfter !== undefined || options.stale_after !== undefined
+      ? { stale_after: validateDateForWrite(options.staleAfter ?? options.stale_after, "stale_after", relativePath) }
+      : {}),
+  };
+  return patchStandaloneFrontmatterFields(relativePath, String(raw), changes);
+}
+
+export function replaceStandaloneDocumentBody(currentRaw, nextBody) {
+  const boundary = standaloneFrontmatterBoundary(String(currentRaw));
+  const body = String(nextBody).endsWith("\n") ? String(nextBody) : `${String(nextBody)}\n`;
+  if (!boundary) return body;
+  return `${String(currentRaw).slice(0, boundary.bodyStart)}${body}`;
+}
+
+export function patchStandaloneFrontmatterFields(relativePath, raw, changes, deletions = []) {
+  const boundary = standaloneFrontmatterBoundary(raw);
+  if (!boundary) throw new OnyxCoreError("parse", "Concept documents require YAML frontmatter.", { path: relativePath });
+  let original;
+  try {
+    original = YAML.parse(boundary.source) ?? {};
+  } catch (error) {
+    throw new OnyxCoreError("parse", `Invalid YAML frontmatter: ${error instanceof Error ? error.message : String(error)}`, { path: relativePath });
+  }
+  if (!isPlainMapping(original)) throw new OnyxCoreError("parse", "Frontmatter must be a YAML mapping.", { path: relativePath });
+  const next = { ...original, ...changes };
+  for (const key of deletions) delete next[key];
+  const patched = patchStandaloneYamlSource(boundary.source, original, next, boundary.eol);
+  return `${raw.slice(0, boundary.contentStart)}${patched}${raw.slice(boundary.closingIndex)}`;
+}
+
+function standaloneFrontmatterBoundary(raw) {
+  const opening = raw.match(/^---(\r?\n)/);
+  if (!opening) return undefined;
+  const contentStart = opening[0].length;
+  const delimiter = /^(---)[ \t]*(?:\r?\n|$)/gm;
+  delimiter.lastIndex = contentStart;
+  const closing = delimiter.exec(raw);
+  if (!closing) throw new OnyxCoreError("parse", "Unterminated YAML frontmatter block.");
+  let bodyStart = closing.index + closing[0].length;
+  if (raw.slice(bodyStart).startsWith("\r\n")) bodyStart += 2;
+  else if (raw[bodyStart] === "\n") bodyStart += 1;
+  return {
+    contentStart,
+    closingIndex: closing.index,
+    bodyStart,
+    source: raw.slice(contentStart, closing.index).replace(/\r?\n$/, ""),
+    eol: opening[1],
+  };
+}
+
+function patchStandaloneYamlSource(source, original, next, eol) {
+  const changed = new Set([...Object.keys(original), ...Object.keys(next)].filter((key) => JSON.stringify(original[key]) !== JSON.stringify(next[key])));
+  const matches = [...source.matchAll(/^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]|$)/gm)];
+  let output = "";
+  let cursor = 0;
+  const emitted = new Set();
+  matches.forEach((match, index) => {
+    const start = match.index ?? 0;
+    const end = matches[index + 1]?.index ?? source.length;
+    const key = match[1];
+    output += source.slice(cursor, start);
+    if (!changed.has(key)) output += source.slice(start, end);
+    else if (Object.prototype.hasOwnProperty.call(next, key)) {
+      const trailing = source.slice(start, end).match(/(?:\r?\n)+$/)?.[0] ?? (end < source.length ? eol : "");
+      output += `${YAML.stringify({ [key]: next[key] }, { lineWidth: 0 }).trimEnd().replace(/\n/g, eol)}${trailing}`;
+      emitted.add(key);
+    }
+    cursor = end;
+  });
+  output += source.slice(cursor);
+  for (const key of changed) {
+    if (emitted.has(key) || !Object.prototype.hasOwnProperty.call(next, key)) continue;
+    if (output && !output.endsWith("\n") && !output.endsWith("\r\n")) output += eol;
+    output += YAML.stringify({ [key]: next[key] }, { lineWidth: 0 }).trimEnd().replace(/\n/g, eol);
+  }
+  return output.replace(/(?:\r?\n)+$/, "") + eol;
+}
+
+function validateVerifiedForWrite(value, relativePath) {
+  const entries = normalizeVerified(value);
+  const rawEntries = Array.isArray(value) ? value : [value];
+  if (!rawEntries.length || entries.length !== rawEntries.length || entries.some((entry) => !isActor(entry.by) || !entry.at || !isIsoDateTime(entry.at))) {
+    throw new OnyxCoreError("metadata_invalid", "verified must contain actor and ISO datetime events.", { path: relativePath });
+  }
+  return entries;
+}
+
+function validateSourcesForWrite(value, relativePath) {
+  if (!Array.isArray(value) || value.some((source) => !isPlainMapping(source) || !stringValue(source.resource))) {
+    throw new OnyxCoreError("metadata_invalid", "sources must be a list whose entries require resource.", { path: relativePath });
+  }
+  return value;
+}
+
+function validateUsageWindowForWrite(value, relativePath) {
+  if (!isPlainMapping(value) || !isIsoDate(value.from) || !isIsoDate(value.to)) {
+    throw new OnyxCoreError("metadata_invalid", "usage_window requires YYYY-MM-DD from and to values.", { path: relativePath });
+  }
+  return value;
+}
+
+function validateStatusForWrite(value, relativePath) {
+  if (!["draft", "stable", "deprecated"].includes(value)) throw new OnyxCoreError("metadata_invalid", "status must be draft, stable, or deprecated.", { path: relativePath });
+  return value;
+}
+
+function validateDateForWrite(value, label, relativePath) {
+  if (!isIsoDate(value)) throw new OnyxCoreError("metadata_invalid", `${label} must use YYYY-MM-DD.`, { path: relativePath });
+  return value;
+}
+
+async function bundleDeclaredVersion(rootPath) {
+  const rootIndex = await fs.readFile(path.join(rootPath, "index.md"), "utf8").catch(() => undefined);
+  return declaredOkfVersion(rootIndex);
+}
+
 function firstHeading(markdown) {
   return markdown.split("\n").find((line) => /^# [^#]/.test(line))?.replace(/^# /, "").trim();
 }
@@ -529,7 +680,7 @@ function documentKindForPath(relativePath) {
   return "concept";
 }
 
-function validateOkfText(relativePath, raw, knownPaths) {
+export function validateOkfText(relativePath, raw, knownPaths = new Set()) {
   try {
     const document = parseDocument(relativePath, raw);
     const errors = [];
@@ -539,17 +690,20 @@ function validateOkfText(relativePath, raw, knownPaths) {
     if (document.kind === "concept") {
       if (!document.hasFrontmatter) errors.push(diagnostic("error", "frontmatter.missing", "Concept documents require YAML frontmatter.", relativePath));
       if (!stringValue(document.frontmatter.type)) errors.push(diagnostic("error", "frontmatter.type.required", "Concept frontmatter must include a non-empty type field.", relativePath));
-      for (const key of ["title", "description", "timestamp"]) {
+      for (const key of ["title", "description", "resource"]) {
         if (!stringValue(document.frontmatter[key])) warnings.push(diagnostic("warning", `frontmatter.${key}.recommended`, `${key} is recommended for authoring quality.`, relativePath));
       }
-      if (document.frontmatter.tags !== undefined && !Array.isArray(document.frontmatter.tags)) {
+      if (document.frontmatter.tags === undefined) {
+        warnings.push(diagnostic("warning", "frontmatter.tags.recommended", "tags is recommended for authoring quality.", relativePath));
+      } else if (!Array.isArray(document.frontmatter.tags) || document.frontmatter.tags.some((tag) => !stringValue(tag))) {
         warnings.push(diagnostic("warning", "frontmatter.tags.shape", "tags should be a YAML list of short strings.", relativePath));
       }
+      validateV02Families(document, errors, warnings);
     }
     if (document.kind === "index") {
       const isRootIndex = relativePath === "index.md";
       if (document.hasFrontmatter && !isRootIndex) errors.push(diagnostic("error", "index.frontmatter", "Only the bundle-root index.md may declare frontmatter.", relativePath));
-      if (isRootIndex && document.hasFrontmatter && document.frontmatter.okf_version && document.frontmatter.okf_version !== OKF_VERSION) {
+      if (isRootIndex && document.hasFrontmatter && document.frontmatter.okf_version && !OKF_READ_VERSIONS.includes(String(document.frontmatter.okf_version))) {
         warnings.push(diagnostic("warning", "index.okf_version.unknown", "Unknown OKF version; attempting best-effort consumption.", relativePath));
       }
     }
@@ -569,6 +723,87 @@ function validateOkfText(relativePath, raw, knownPaths) {
     const message = error instanceof Error ? error.message : String(error);
     return { errors: [diagnostic("error", "parse", message, relativePath)], warnings: [], notices: [] };
   }
+}
+
+export function declaredOkfVersion(rawRootIndex) {
+  if (!rawRootIndex) return "undeclared";
+  const match = String(rawRootIndex).match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return "undeclared";
+  const version = match[1].match(/^okf_version:\s*["']?([^\s"']+)["']?\s*$/m)?.[1];
+  if (!version) return "undeclared";
+  return OKF_READ_VERSIONS.includes(version) ? version : "unknown";
+}
+
+export function normalizeVerified(value) {
+  if (value === undefined || value === null) return [];
+  const entries = Array.isArray(value) ? value : [value];
+  return entries.filter(isPlainMapping).map((entry) => ({
+    by: typeof entry.by === "string" ? entry.by : "",
+    ...(typeof entry.at === "string" ? { at: entry.at } : {}),
+  }));
+}
+
+function validateV02Families(document, errors, warnings) {
+  const value = document.frontmatter;
+  if (value.generated === undefined) {
+    warnings.push(diagnostic("warning", "frontmatter.generated.recommended", "generated is recommended for v0.2 authoring quality.", document.path));
+  } else if (!isPlainMapping(value.generated)) {
+    errors.push(diagnostic("error", "frontmatter.generated.shape", "generated must be a mapping with by and optional at.", document.path));
+  } else {
+    if (!isActor(value.generated.by)) errors.push(diagnostic("error", "frontmatter.generated.by.required", "generated.by must identify an explicit OKF actor.", document.path));
+    if (value.generated.at === undefined) warnings.push(diagnostic("warning", "frontmatter.generated.at.recommended", "generated.at is recommended for freshness decisions.", document.path));
+    else if (!isIsoDateTime(value.generated.at)) errors.push(diagnostic("error", "frontmatter.generated.at.shape", "generated.at must be an ISO 8601 datetime.", document.path));
+  }
+  if (value.verified !== undefined) {
+    const rawEntries = Array.isArray(value.verified) ? value.verified : [value.verified];
+    const entries = normalizeVerified(value.verified);
+    if (!rawEntries.length || entries.length !== rawEntries.length) {
+      errors.push(diagnostic("error", "frontmatter.verified.shape", "verified must be a mapping or list of mappings.", document.path));
+    } else {
+      entries.forEach((entry, index) => {
+        if (!isActor(entry.by)) errors.push(diagnostic("error", "frontmatter.verified.by.required", `verified[${index}].by must identify an OKF actor.`, document.path));
+        if (!entry.at || !isIsoDateTime(entry.at)) errors.push(diagnostic("error", "frontmatter.verified.at.required", `verified[${index}].at must be an ISO 8601 datetime.`, document.path));
+      });
+    }
+  }
+  if (value.sources !== undefined) {
+    if (!Array.isArray(value.sources)) errors.push(diagnostic("error", "frontmatter.sources.shape", "sources must be a list.", document.path));
+    else value.sources.forEach((source, index) => {
+      if (!isPlainMapping(source) || !stringValue(source.resource)) {
+        errors.push(diagnostic("error", "frontmatter.sources.resource.required", `sources[${index}].resource is required.`, document.path));
+        return;
+      }
+      if (source.usage_count !== undefined && (typeof source.usage_count !== "number" || source.usage_count < 0)) errors.push(diagnostic("error", "frontmatter.sources.usage_count.shape", `sources[${index}].usage_count must be a non-negative number.`, document.path));
+      if (source.last_modified !== undefined && !isIsoDate(source.last_modified)) errors.push(diagnostic("error", "frontmatter.sources.last_modified.shape", `sources[${index}].last_modified must use YYYY-MM-DD.`, document.path));
+      validateUsageWindow(source.usage_window, `sources[${index}].usage_window`, document.path, errors);
+    });
+  }
+  validateUsageWindow(value.usage_window, "usage_window", document.path, errors);
+  if (value.status !== undefined && !["draft", "stable", "deprecated"].includes(value.status)) errors.push(diagnostic("error", "frontmatter.status.shape", "status must be draft, stable, or deprecated.", document.path));
+  if (value.stale_after !== undefined && !isIsoDate(value.stale_after)) errors.push(diagnostic("error", "frontmatter.stale_after.shape", "stale_after must use YYYY-MM-DD.", document.path));
+}
+
+function validateUsageWindow(value, label, diagnosticPath, errors) {
+  if (value === undefined) return;
+  if (!isPlainMapping(value) || !isIsoDate(value.from) || !isIsoDate(value.to)) errors.push(diagnostic("error", "frontmatter.usage_window.shape", `${label} must contain absolute from and to dates.`, diagnosticPath));
+}
+
+function isPlainMapping(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isActor(value) {
+  return typeof value === "string" && value.trim() === value && /^(?:human:[^\s:]+|process:[^\s:]+|[^\s/:]+\/[^\s/]+)$/.test(value);
+}
+
+function isIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function isIsoDateTime(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
 function diagnostic(severity, code, message, diagnosticPath) {

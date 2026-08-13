@@ -6,7 +6,14 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.15-alpha` is the current public alpha release. It is useful for testing local OKF bundle editing now, but it should still be treated as early software. Keep backups of important bundles and expect the OKF support surface to evolve as the format and editor mature.
+Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.17` application adds the OKF v0.2 authoring and migration work described here but is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
+
+OKF capability matrix:
+
+- Reads: OKF 0.1 and 0.2, including undeclared bundles on a best-effort basis.
+- Authors: OKF 0.2 for newly created bundles and explicit v0.2 writes.
+- Existing 0.1 and undeclared bundles are never silently upgraded on open or save.
+- The validator implements the v0.2 consumer obligations, and the authoring paths produce conformant OKF v0.2 bundles when required metadata is supplied.
 
 ## Features
 
@@ -19,6 +26,8 @@ Onyx Writer `0.1.15-alpha` is the current public alpha release. It is useful for
 - JSONM-driven app theming with bundled design-system archetypes and local imports.
 - Developer-project safeguards for OKF bundles nested inside source repositories.
 - Governed local agent access through standalone `onyx` CLI and `onyx-mcp` stdio executables bundled with the desktop application.
+- Explicit actor-aware OKF v0.2 authoring across desktop, CLI, MCP, and new protected content.
+- Opt-in standard-directory v0.1 to v0.2 migration with dry-run plans, source-drift detection, complete checksummed recovery copies, rollback, and restore drills.
 - Experimental protected bundle storage with local encryption, passphrase-gated desktop unlock/edit/save, protected document/folder CRUD, protected-copy creation, and CLI workflows.
 
 ## Downloads
@@ -88,6 +97,8 @@ For agentic IDE workflows, Onyx Writer can also be used as a private document ob
 
 The `onyx` CLI and `onyx-mcp` stdio sidecar expose governed local bundle operations for agents and scripts. See [docs/guides/onyx-cli.md](docs/guides/onyx-cli.md) and [docs/guides/onyx-mcp.md](docs/guides/onyx-mcp.md).
 
+Use **Settings → OKF Authoring** to save an explicit actor identity before writing a v0.2 concept. Use **Settings → OKF Migration** only when intentionally upgrading a standard directory bundle that declares 0.1. Migration never runs from open, save, create, update, index refresh, protection, or MCP.
+
 In the packaged macOS application, open **Settings → Agent Access** and choose **Install command-line tools**. Onyx Writer installs guarded user-owned links under `~/.local/bin` and generates MCP JSON using the bundled sidecar's absolute application path. The installed tools do not require Node.js or a source checkout.
 
 Protected bundle storage is experimental. Onyx Writer can create encrypted folder-backed protected bundles from Settings, prompt for the passphrase when a protected bundle is opened through the normal bundle picker, create a protected copy of the current standard bundle, and perform document/folder CRUD after unlock. Protected bundles store only encrypted manifests and encrypted document objects on disk. See [docs/guides/encrypted-bundles.md](docs/guides/encrypted-bundles.md).
@@ -116,7 +127,7 @@ This product repository intentionally excludes local planning/runtime material s
 
 ## Known Limitations
 
-- OKF support is not complete; the editor currently targets the supported Markdown/frontmatter subset used by Onyx Writer.
+- Attested Computation, trust-tier/lifecycle rendering, and automatic upstream drift detection are deferred; the v0.2 consumer and authoring metadata families are supported without claiming those deferred features.
 - Complex Markdown should be reviewed or edited in Raw mode when the validation/confidence rail says so.
 - macOS builds are unsigned and not notarized.
 - Linux AppImage packaging is not available yet.

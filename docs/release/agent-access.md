@@ -12,7 +12,10 @@ ROU-057 introduced the first governed local agent-access source surface. ROU-068
 - Standalone `onyx` and `onyx-mcp` executables bundled through Tauri `externalBin`.
 - Safe macOS Install/Repair action for user-owned `~/.local/bin` command links.
 - MCP configuration that points directly at the bundled sidecar.
-- Deterministic version reporting shared with application version `0.1.16`.
+- Deterministic version reporting shared with local application version `0.1.17`.
+- Discoverable OKF capabilities: reads 0.1/0.2, authors 0.2, and reports the configured bundle declaration separately.
+- Actor-aware v0.2 create/update schemas across CLI and MCP.
+- Operator-only standard-directory migration through CLI/desktop; no MCP migration apply surface.
 
 ## Local Installation
 
@@ -36,6 +39,8 @@ The first slice is local-only and intentionally lightweight:
 - no account system.
 
 Protected/encrypted bundle commands remain part of the existing CLI surface; packaging does not change their storage or key-handling model.
+
+The locally installed sidecars also power the desktop migration bridge without Node.js or checkout access. Migration is explicit, dry-run-first, checksummed, recoverable, and unavailable for existing encrypted/sealed bundles.
 
 ## Known Limitations
 

@@ -17,6 +17,30 @@ export interface OkfDocument {
   body: string;
   raw: string;
   hasFrontmatter: boolean;
+  /** Exact YAML text as read, used to preserve untouched extension fields. */
+  frontmatterSource?: string;
+  /** Parsed snapshot corresponding to frontmatterSource. */
+  originalFrontmatter?: Frontmatter;
+  /** Exact text between the closing delimiter and the Markdown body. */
+  frontmatterSuffix?: string;
+  lineEnding?: "\n" | "\r\n";
+}
+
+export type OkfDeclaredVersion = "0.1" | "0.2" | "undeclared" | "unknown";
+
+export interface OkfActorEvent {
+  by: string;
+  at?: string;
+}
+
+export interface OkfSource {
+  resource: string;
+  id?: string;
+  title?: string;
+  author?: string;
+  usage_count?: number;
+  last_modified?: string;
+  usage_window?: { from: string; to: string };
 }
 
 export type OkfSeverity = "error" | "warning" | "info";

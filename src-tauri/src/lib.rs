@@ -3,6 +3,7 @@ mod design_system_fs;
 mod encrypted_storage;
 mod menu;
 mod okf_fs;
+mod okf_migration;
 
 use agent_access::{get_agent_access_status, install_agent_access};
 use design_system_fs::{
@@ -20,6 +21,7 @@ use okf_fs::{
     initialize_workspace, inspect_workspace_folder, list_workspace, move_path, read_text_file,
     read_workspace_asset, rename_path, reveal_path, write_export_file, write_text_file,
 };
+use okf_migration::{apply_okf_migration, plan_okf_migration, restore_okf_migration};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -66,7 +68,10 @@ pub fn run() {
             rename_encrypted_path,
             move_encrypted_path,
             delete_encrypted_path,
-            write_encrypted_document
+            write_encrypted_document,
+            plan_okf_migration,
+            apply_okf_migration,
+            restore_okf_migration
         ])
         .run(tauri::generate_context!())
         .expect("error while running onyxwriter");

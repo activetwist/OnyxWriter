@@ -1,7 +1,9 @@
 import { normalizeWorkspacePath } from "./tree";
+import { generatedStamp } from "../okf";
 
-export function defaultConceptContents(type = "Concept", title = "Untitled"): string {
-  return `---\ntype: ${type}\ntitle: ${title}\ndescription: \ntags: []\ntimestamp: \n---\n\n# ${title}\n`;
+export function defaultConceptContents(type = "Concept", title = "Untitled", actor = "", at = new Date().toISOString()): string {
+  const generated = generatedStamp(actor, at);
+  return `---\ntype: ${type}\ntitle: ${title}\ndescription: \nresource: \ntags: []\ngenerated: { by: ${generated.by}, at: ${generated.at} }\nstatus: stable\n---\n\n# ${title}\n`;
 }
 
 export function ensureMarkdownPath(path: string): string {

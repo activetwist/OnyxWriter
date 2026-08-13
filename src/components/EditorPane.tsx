@@ -2,6 +2,8 @@ import type { Editor } from "@tiptap/react";
 import { lazy, Suspense, useEffect } from "react";
 import type { LinkSuggestion } from "./EditorToolbar";
 import type { EditorMode, OpenDocumentState } from "../lib/state/workspaceStore";
+import type { OkfDeclaredVersion } from "../lib/okf";
+import { OkfMetadataPanel } from "./OkfMetadataPanel";
 
 interface EditorPaneProps {
   document: OpenDocumentState | null;
@@ -10,12 +12,14 @@ interface EditorPaneProps {
   onOpenLink?: (href: string) => void;
   onVisualEditorChange?: (editor: Editor | null) => void;
   linkSuggestions?: LinkSuggestion[];
+  declaredVersion?: OkfDeclaredVersion;
+  actor?: string;
 }
 
 const VisualEditorSurface = lazy(() => import("./VisualEditorSurface").then((module) => ({ default: module.VisualEditorSurface })));
 const RawEditorSurface = lazy(() => import("./RawEditorSurface").then((module) => ({ default: module.RawEditorSurface })));
 
-export function EditorPane({ document, mode, onChange, onOpenLink, onVisualEditorChange, linkSuggestions = [] }: EditorPaneProps) {
+export function EditorPane({ document, mode, onChange, onOpenLink, onVisualEditorChange, linkSuggestions = [], declaredVersion = "undeclared", actor = "" }: EditorPaneProps) {
   useEffect(() => {
     if (mode !== "visual") onVisualEditorChange?.(null);
   }, [mode, onVisualEditorChange]);
@@ -33,6 +37,7 @@ export function EditorPane({ document, mode, onChange, onOpenLink, onVisualEdito
       <div className="document-title-row">
         <span className="eyebrow">{document.path}</span>
       </div>
+      <OkfMetadataPanel path={document.path} raw={document.raw} declaredVersion={declaredVersion} actor={actor} onChange={onChange} />
       {mode === "visual" ? (
         <Suspense fallback={<div className="surface-loading">Loading visual editor.</div>}>
           <VisualEditorSurface

@@ -274,7 +274,7 @@ pub fn initialize_workspace(root: String, title: String) -> Result<(), String> {
             safe_title
         };
         let contents = format!(
-            "---\nokf_version: \"0.1\"\n---\n\n# {heading}\n\n<!-- onyxwriter:index:start -->\n## Documents\n\n- No concept documents yet.\n<!-- onyxwriter:index:end -->\n"
+            "---\nokf_version: \"0.2\"\n---\n\n# {heading}\n\n<!-- onyxwriter:index:start -->\n## Documents\n\n- No concept documents yet.\n<!-- onyxwriter:index:end -->\n"
         );
         fs::write(index_path, contents).map_err(|e| format!("initialize index failed: {e}"))?;
     }
@@ -584,6 +584,26 @@ mod tests {
                 .expect_err("traversal rejected");
 
         assert!(error.contains("path traversal"));
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn initialize_workspace_authors_v02_without_overwriting_existing_index() {
+        let root = temp_workspace("initialize_v02");
+        fs::create_dir_all(&root).expect("workspace dir");
+        initialize_workspace(root.to_string_lossy().to_string(), "Test Bundle".into())
+            .expect("initialize");
+        let index_path = root.join("index.md");
+        let created = fs::read_to_string(&index_path).expect("created index");
+        assert!(created.contains("okf_version: \"0.2\""));
+
+        fs::write(&index_path, "legacy stays\n").expect("replace fixture");
+        initialize_workspace(root.to_string_lossy().to_string(), "Ignored".into())
+            .expect("initialize existing");
+        assert_eq!(
+            fs::read_to_string(&index_path).expect("existing index"),
+            "legacy stays\n"
+        );
         fs::remove_dir_all(root).ok();
     }
 

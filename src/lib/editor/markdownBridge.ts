@@ -1,5 +1,6 @@
 import { analyzeMarkdownCapabilities, type MarkdownCapabilityReport } from "./markdownCapabilities";
 import { stripMermaidBlocks } from "./mermaidBlocks";
+import { replaceOkfDocumentBody } from "../okf/frontmatter";
 
 export interface VisualDocument {
   html: string;
@@ -27,6 +28,10 @@ export function visualHtmlToMarkdown(html: string): string {
     blocks.push(nodeToMarkdown(node).trimEnd());
   });
   return `${blocks.filter(Boolean).join("\n\n")}\n`;
+}
+
+export function visualHtmlToOkf(path: string, raw: string, html: string): string {
+  return replaceOkfDocumentBody(path, raw, visualHtmlToMarkdown(html));
 }
 
 function blockToHtml(block: string): string {

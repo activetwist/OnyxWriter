@@ -42,7 +42,7 @@ export function indexPathForDirectory(directoryPath = ""): string {
 export function defaultIndexContent(tree: WorkspaceEntry | null, directoryPath = ""): string {
   const normalized = directoryPath ? normalizeWorkspacePath(directoryPath) : "";
   const title = normalized ? markdownTitleFallback(normalized) : "Index";
-  const frontmatter = normalized ? "" : `---\nokf_version: "0.1"\n---\n\n`;
+  const frontmatter = normalized ? "" : `---\nokf_version: "0.2"\n---\n\n`;
   return `${frontmatter}# ${title}\n\n${generateDirectoryIndexBlock(tree, normalized)}\n`;
 }
 
@@ -68,7 +68,7 @@ export function updateManagedIndexContent(existing: string, managedBlock: string
 }
 
 export function defaultRootIndexContent(tree: WorkspaceEntry | null): string {
-  return `---\nokf_version: "0.1"\n---\n\n# Index\n\n${generateIndexBlock(tree)}\n`;
+  return `---\nokf_version: "0.2"\n---\n\n# Index\n\n${generateIndexBlock(tree)}\n`;
 }
 
 function findDirectory(tree: WorkspaceEntry | null, directoryPath: string): WorkspaceEntry | null {
