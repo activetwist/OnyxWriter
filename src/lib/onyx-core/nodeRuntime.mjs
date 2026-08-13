@@ -8,6 +8,16 @@ export const INDEX_MANAGED_START = "<!-- onyxwriter:index:start -->";
 export const INDEX_MANAGED_END = "<!-- onyxwriter:index:end -->";
 
 const OKF_VERSION = "0.1";
+export const MANAGED_FRONTMATTER_FIELDS = Object.freeze([
+  "resource",
+  "tags",
+  "verified",
+  "sources",
+  "usage_window",
+  "status",
+  "stale_after",
+]);
+const MANAGED_FRONTMATTER_FIELD_SET = new Set(MANAGED_FRONTMATTER_FIELDS);
 export const OKF_READ_VERSIONS = Object.freeze(["0.1", "0.2"]);
 export const OKF_AUTHOR_VERSION = "0.2";
 export const OKF_CAPABILITIES = Object.freeze({
@@ -99,12 +109,24 @@ export async function readDocument(root, relativePath) {
   const absolutePath = await resolveExistingPath(rootPath, cleanPath);
   const contents = await fs.readFile(absolutePath, "utf8");
   const stat = await fs.stat(absolutePath);
-  return {
+  const result = {
     path: cleanPath,
     contents,
     hash: hashText(contents),
     mtimeMs: stat.mtimeMs,
   };
+  try {
+    return { ...result, frontmatter: parseDocument(cleanPath, contents).frontmatter };
+  } catch (error) {
+    const parseError = error instanceof OnyxCoreError && error.code === "parse"
+      ? error
+      : new OnyxCoreError("parse", error instanceof Error ? error.message : String(error), { path: cleanPath });
+    return {
+      ...result,
+      frontmatter: null,
+      frontmatterError: { code: "parse", message: parseError.message },
+    };
+  }
 }
 
 export async function createDocument(root, relativePath, options = {}) {
@@ -138,20 +160,48 @@ export async function updateDocument(root, relativePath, contents, options = {})
   const current = await readDocument(rootPath, cleanPath);
   assertWritePrecondition(current, options);
   const supplied = String(contents ?? "");
-  let nextContents = supplied.replace(/\r\n/g, "\n").startsWith("---\n")
+  const suppliedHasFrontmatter = supplied.replace(/\r\n/g, "\n").startsWith("---\n");
+  let nextContents = suppliedHasFrontmatter
     ? ensureConceptDocument(cleanPath, supplied, { type: options.type ?? "note", title: options.title ?? markdownTitleFallback(cleanPath) })
     : replaceStandaloneDocumentBody(current.contents, supplied);
   const declaredVersion = await bundleDeclaredVersion(rootPath);
-  if (declaredVersion === "0.2") nextContents = prepareStandaloneV02Document(cleanPath, nextContents, options);
+  let unsetFields = [];
+  if (declaredVersion === "0.2") {
+    const incomingFrontmatter = suppliedHasFrontmatter ? parseDocument(cleanPath, nextContents).frontmatter : undefined;
+    unsetFields = validateUnsetFields(cleanPath, options, incomingFrontmatter);
+    if (suppliedHasFrontmatter) nextContents = preserveManagedFrontmatter(cleanPath, current.contents, nextContents, incomingFrontmatter);
+    nextContents = prepareStandaloneV02Document(cleanPath, nextContents, { ...options, unsetFields });
+  }
   const absolutePath = await resolveExistingPath(rootPath, cleanPath);
   await atomicWriteText(absolutePath, nextContents);
-  await refreshManagedIndexes(rootPath);
-  await appendAudit(rootPath, {
-    caller: options.caller ?? "core",
-    operation: "document.update",
-    path: cleanPath,
-    result: "ok",
-  });
+  if (unsetFields.length) {
+    try {
+      await refreshManagedIndexes(rootPath, { audit: false });
+      await appendAudit(rootPath, {
+        caller: options.caller ?? "core",
+        operation: "document.update",
+        path: cleanPath,
+        result: "ok",
+        removedFields: unsetFields,
+      }, { required: true });
+    } catch (error) {
+      await atomicWriteText(absolutePath, current.contents);
+      await refreshManagedIndexes(rootPath, { audit: false });
+      if (error instanceof OnyxCoreError && error.code === "audit_failed") throw error;
+      throw new OnyxCoreError("audit_failed", "Unable to record the audited metadata clear; the document was restored.", {
+        path: cleanPath,
+        cause: error instanceof Error ? error.message : String(error),
+      });
+    }
+  } else {
+    await refreshManagedIndexes(rootPath);
+    await appendAudit(rootPath, {
+      caller: options.caller ?? "core",
+      operation: "document.update",
+      path: cleanPath,
+      result: "ok",
+    });
+  }
   return { ok: true, document: await readDocument(rootPath, cleanPath) };
 }
 
@@ -541,7 +591,77 @@ export function prepareStandaloneV02Document(relativePath, raw, options = {}) {
       ? { stale_after: validateDateForWrite(options.staleAfter ?? options.stale_after, "stale_after", relativePath) }
       : {}),
   };
-  return patchStandaloneFrontmatterFields(relativePath, String(raw), changes);
+  return patchStandaloneFrontmatterFields(relativePath, String(raw), changes, options.unsetFields ?? []);
+}
+
+function validateUnsetFields(relativePath, options, incomingFrontmatter) {
+  if (options.unsetFields === undefined) return [];
+  if (!Array.isArray(options.unsetFields)) {
+    throw new OnyxCoreError("metadata_invalid", "unsetFields must be a list of managed frontmatter field names.", { path: relativePath });
+  }
+  const unsetFields = [];
+  for (const value of options.unsetFields) {
+    if (typeof value !== "string" || !MANAGED_FRONTMATTER_FIELD_SET.has(value)) {
+      throw new OnyxCoreError(
+        "metadata_invalid",
+        `Cannot clear ${JSON.stringify(value)}. Clearable fields are: ${MANAGED_FRONTMATTER_FIELDS.join(", ")}.`,
+        { path: relativePath, field: value },
+      );
+    }
+    if (unsetFields.includes(value)) {
+      throw new OnyxCoreError("metadata_invalid", `Cannot clear ${value} more than once.`, { path: relativePath, field: value });
+    }
+    unsetFields.push(value);
+  }
+  const suppliedFields = new Set();
+  if (incomingFrontmatter) {
+    for (const field of MANAGED_FRONTMATTER_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(incomingFrontmatter, field)) suppliedFields.add(field);
+    }
+  }
+  const optionFields = [
+    ["resource", options.resource],
+    ["tags", options.tags],
+    ["verified", options.verified],
+    ["sources", options.sources],
+    ["usage_window", options.usageWindow !== undefined ? options.usageWindow : options.usage_window],
+    ["status", options.status],
+    ["stale_after", options.staleAfter !== undefined ? options.staleAfter : options.stale_after],
+  ];
+  for (const [field, value] of optionFields) {
+    if (value !== undefined) suppliedFields.add(field);
+  }
+  const overlaps = unsetFields.filter((field) => suppliedFields.has(field)).sort();
+  if (overlaps.length) {
+    throw new OnyxCoreError(
+      "metadata_invalid",
+      `Cannot both supply and clear managed frontmatter field${overlaps.length === 1 ? "" : "s"}: ${overlaps.join(", ")}.`,
+      { path: relativePath, fields: overlaps },
+    );
+  }
+  return unsetFields.sort();
+}
+
+function preserveManagedFrontmatter(relativePath, currentRaw, incomingRaw, incomingFrontmatter) {
+  let currentFrontmatter;
+  try {
+    currentFrontmatter = parseDocument(relativePath, currentRaw).frontmatter;
+  } catch (error) {
+    if (error instanceof OnyxCoreError && error.code === "parse") return incomingRaw;
+    throw error;
+  }
+  const preserved = {};
+  for (const field of MANAGED_FRONTMATTER_FIELDS) {
+    if (
+      Object.prototype.hasOwnProperty.call(currentFrontmatter, field)
+      && !Object.prototype.hasOwnProperty.call(incomingFrontmatter, field)
+    ) {
+      preserved[field] = currentFrontmatter[field];
+    }
+  }
+  return Object.keys(preserved).length
+    ? patchStandaloneFrontmatterFields(relativePath, incomingRaw, preserved)
+    : incomingRaw;
 }
 
 export function replaceStandaloneDocumentBody(currentRaw, nextBody) {
@@ -1011,7 +1131,7 @@ function mimeTypeForPath(relativePath) {
   return "application/octet-stream";
 }
 
-async function appendAudit(rootPath, event) {
+async function appendAudit(rootPath, event, options = {}) {
   const record = {
     timestamp: new Date().toISOString(),
     caller: event.caller ?? "unknown",
@@ -1020,6 +1140,15 @@ async function appendAudit(rootPath, event) {
     targetPath: event.targetPath,
     result: event.result ?? "ok",
     code: event.code,
+    removedFields: event.removedFields,
   };
-  await fs.appendFile(path.join(rootPath, AGENT_AUDIT_LOG), `${JSON.stringify(record)}\n`, "utf8").catch(() => undefined);
+  try {
+    await fs.appendFile(path.join(rootPath, AGENT_AUDIT_LOG), `${JSON.stringify(record)}\n`, "utf8");
+  } catch (error) {
+    if (!options.required) return;
+    throw new OnyxCoreError("audit_failed", "Unable to record the audited metadata clear; the document was restored.", {
+      path: event.path ?? "",
+      cause: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

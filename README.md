@@ -6,7 +6,7 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.18` application includes the OKF v0.2 authoring and migration work from 0.1.17 and gives CLI/MCP callers distinct typed errors for missing versus malformed actor identities. It is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
+Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.19` application includes the OKF v0.2 authoring and migration work from 0.1.17, actor error disambiguation from 0.1.18, and lossless managed-frontmatter updates with explicit audited clearing through the CLI and MCP. It is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
 
 OKF capability matrix:
 
@@ -27,6 +27,7 @@ OKF capability matrix:
 - Developer-project safeguards for OKF bundles nested inside source repositories.
 - Governed local agent access through standalone `onyx` CLI and `onyx-mcp` stdio executables bundled with the desktop application.
 - Explicit actor-aware OKF v0.2 authoring across desktop, CLI, MCP, and new protected content.
+- Managed standard-directory v0.2 frontmatter preservation, structured agent reads, and explicit audited metadata clears across CLI and MCP.
 - Opt-in standard-directory v0.1 to v0.2 migration with dry-run plans, source-drift detection, complete checksummed recovery copies, rollback, and restore drills.
 - Experimental protected bundle storage with local encryption, passphrase-gated desktop unlock/edit/save, protected document/folder CRUD, protected-copy creation, and CLI workflows.
 

@@ -70,7 +70,7 @@ describe("governed Onyx agent access", () => {
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       ok: true,
-      application: { name: "Onyx Writer", version: "0.1.18" },
+      application: { name: "Onyx Writer", version: "0.1.19" },
       okf: { reads: ["0.1", "0.2"], authors: "0.2", preservesUnknownFrontmatter: true, explicitActorRequired: true },
     });
   });
@@ -82,6 +82,106 @@ describe("governed Onyx agent access", () => {
     expect((await bundleInfo(root)).declaredOkfVersion).toBe("undeclared");
     await writeFile(path.join(root, "index.md"), '---\nokf_version: "0.2"\n---\n\n# Index\n', "utf8");
     expect((await bundleInfo(root)).declaredOkfVersion).toBe("0.2");
+  });
+
+  it("preserves, overrides, clears, audits, and reads managed frontmatter through the CLI", async () => {
+    const root = await tempBundle("0.2");
+    const probeA = "---\ntype: Reference\ntitle: Probe A\ndescription: Resource and tags\n---\n\n# Probe A\n";
+    const probeB = "---\ntype: Reference\ntitle: Probe B\ndescription: Provenance and trust\nstatus: stable\n---\n\n# Probe B\n";
+    const probeAFile = path.join(root, ".probe-a-input.txt");
+    const probeBFile = path.join(root, ".probe-b-input.txt");
+    await writeFile(probeAFile, probeA, "utf8");
+    await writeFile(probeBFile, probeB, "utf8");
+
+    const createA = await runNode([
+      "bin/onyx.mjs", "doc", "create", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
+      "--actor", "human:author", "--resource", "atcg:probe/field-survival", "--tags-json", '["alpha","beta"]', "--json",
+    ]);
+    expect(createA.status).toBe(0);
+    const updateA = await runNode([
+      "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
+      "--actor", "process:cli-update", "--json",
+    ]);
+    expect(updateA.status).toBe(0);
+    const readA = JSON.parse((await runNode(["bin/onyx.mjs", "doc", "read", "--root", root, "--path", "probe-a.md", "--json"])).stdout);
+    expect(readA.frontmatter).toMatchObject({
+      resource: "atcg:probe/field-survival",
+      tags: ["alpha", "beta"],
+      generated: { by: "process:cli-update" },
+    });
+
+    const verified = '[{"by":"human:stanton","at":"2026-08-10T12:00:00Z"}]';
+    const sources = '[{"resource":"https://example.com/source","title":"A source"}]';
+    expect((await runNode([
+      "bin/onyx.mjs", "doc", "create", "--root", root, "--path", "probe-b.md", "--content-file", probeBFile,
+      "--actor", "human:author", "--verified-json", verified, "--sources-json", sources,
+      "--usage-window-json", '{"from":"2026-01-01","to":"2026-12-31"}', "--stale-after", "2027-01-01", "--json",
+    ])).status).toBe(0);
+    expect((await runNode([
+      "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-b.md", "--content-file", probeBFile,
+      "--actor", "process:cli-update", "--json",
+    ])).status).toBe(0);
+    const readB = JSON.parse((await runNode(["bin/onyx.mjs", "doc", "read", "--root", root, "--path", "probe-b.md", "--json"])).stdout);
+    expect(readB.frontmatter).toMatchObject({
+      verified: [{ by: "human:stanton", at: "2026-08-10T12:00:00Z" }],
+      sources: [{ resource: "https://example.com/source", title: "A source" }],
+      status: "stable",
+      usage_window: { from: "2026-01-01", to: "2026-12-31" },
+      stale_after: "2027-01-01",
+      generated: { by: "process:cli-update" },
+    });
+
+    expect((await runNode([
+      "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
+      "--actor", "process:cli-update", "--tags-json", '["override"]', "--json",
+    ])).status).toBe(0);
+    const clear = await runNode([
+      "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
+      "--actor", "process:cli-update", "--unset", "tags", "--unset=resource", "--json",
+    ]);
+    expect(clear.status).toBe(0);
+    expect(JSON.parse(clear.stdout).document.frontmatter).not.toHaveProperty("resource");
+    expect(JSON.parse(clear.stdout).document.frontmatter).not.toHaveProperty("tags");
+    const clearRecord = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line))
+      .filter((record: { operation?: string }) => record.operation === "document.update")
+      .at(-1);
+    expect(clearRecord.removedFields).toEqual(["resource", "tags"]);
+
+    const beforeInvalidDocument = await readFile(path.join(root, "probe-a.md"), "utf8");
+    const beforeInvalidAudit = await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8");
+    const invalidClears = [
+      ["--unset", "generated"],
+      ["--unset", "unknown"],
+      ["--unset", "tags", "--unset", "tags"],
+      ["--unset", "tags", "--tags-json", '["overlap"]'],
+    ];
+    for (const invalidArgs of invalidClears) {
+      const invalid = await runNode([
+        "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
+        "--actor", "process:cli-update", ...invalidArgs, "--json",
+      ]);
+      expect(invalid.status).toBe(1);
+      expect(JSON.parse(invalid.stderr)).toMatchObject({ ok: false, code: "metadata_invalid" });
+      expect(await readFile(path.join(root, "probe-a.md"), "utf8")).toBe(beforeInvalidDocument);
+      expect(await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8")).toBe(beforeInvalidAudit);
+    }
+
+    await writeFile(path.join(root, "malformed.md"), "---\ntype: [broken\n---\n\n# Broken\n", "utf8");
+    const malformed = await runNode(["bin/onyx.mjs", "doc", "read", "--root", root, "--path", "malformed.md", "--json"]);
+    expect(malformed.status).toBe(0);
+    expect(JSON.parse(malformed.stdout)).toMatchObject({
+      contents: expect.any(String),
+      frontmatter: null,
+      frontmatterError: { code: "parse", message: expect.any(String) },
+    });
+
+    const help = await runNode(["bin/onyx.mjs", "help"]);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("--unset FIELD");
+    for (const field of ["resource", "tags", "verified", "sources", "usage_window", "status", "stale_after"]) {
+      expect(help.stdout).toContain(field);
+    }
   });
 
   it("requires explicit actor-aware v0.2 creates and updates without upgrading legacy bundles", async () => {

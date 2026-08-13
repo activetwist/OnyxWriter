@@ -124,6 +124,7 @@ async function dispatch({ positionals, flags }) {
       expectedMtimeMs: flags["expected-mtime-ms"] === undefined ? undefined : Number(flags["expected-mtime-ms"]),
       caller: "cli",
       ...metadataOptions(flags),
+      unsetFields: repeatedFlag(flags, "unset"),
     });
   }
   if (group === "doc" && action === "move") return movePath(root, requireFlag(flags, "from"), requireFlag(flags, "to"), { caller: "cli" });
@@ -163,6 +164,16 @@ function jsonFlag(flags, key) {
   }
 }
 
+function repeatedFlag(flags, key) {
+  const value = flags[key];
+  if (value === undefined) return undefined;
+  const values = Array.isArray(value) ? value : [value];
+  if (values.some((entry) => entry === true || entry === "")) {
+    throw new OnyxCoreError("usage", `--${key} requires a field name each time it is used.`);
+  }
+  return values.map(String);
+}
+
 function parseArgs(argv) {
   const flags = {};
   const positionals = [];
@@ -176,15 +187,15 @@ function parseArgs(argv) {
     const key = rawKey.trim();
     if (!key) continue;
     if (inlineValue !== undefined) {
-      flags[key] = inlineValue;
+      flags[key] = key === "unset" ? [...(Array.isArray(flags[key]) ? flags[key] : []), inlineValue] : inlineValue;
       continue;
     }
     const next = argv[index + 1];
     if (!next || next.startsWith("--")) {
-      flags[key] = true;
+      flags[key] = key === "unset" ? [...(Array.isArray(flags[key]) ? flags[key] : []), true] : true;
       continue;
     }
-    flags[key] = next;
+    flags[key] = key === "unset" ? [...(Array.isArray(flags[key]) ? flags[key] : []), next] : next;
     index += 1;
   }
   return { positionals, flags };
@@ -254,7 +265,7 @@ Usage:
   onyx bundle validate --root .plandocs [--json]
   onyx doc create --root .plandocs --path notes/example.md --type note --title "Example" --actor human:you
   onyx doc read --root .plandocs --path notes/example.md [--json]
-  onyx doc update --root .plandocs --path notes/example.md --content-file update.md --actor human:you [--expected-hash HASH]
+  onyx doc update --root .plandocs --path notes/example.md --content-file update.md --actor human:you [--expected-hash HASH] [--unset FIELD ...]
   onyx doc move --root .plandocs --from notes/example.md --to archive/example.md
   onyx doc rename --root .plandocs --path notes/example.md --name renamed.md
   onyx doc delete --root .plandocs --path notes/example.md
@@ -285,5 +296,7 @@ Explicit OKF migration (standard directory bundles only):
 OKF v0.2 metadata flags:
   --actor ACTOR --resource URI --tags-json JSON --verified-json JSON --sources-json JSON
   --usage-window-json JSON --status draft|stable|deprecated --stale-after YYYY-MM-DD
+  Update-only clear: repeat --unset FIELD for resource, tags, verified, sources,
+  usage_window, status, or stale_after. generated is always refreshed and cannot be cleared.
 `;
 }

@@ -4,6 +4,7 @@ export class OnyxCoreError extends Error {
   constructor(code: string, message: string, details?: Record<string, unknown>);
 }
 
+export const MANAGED_FRONTMATTER_FIELDS: readonly ["resource", "tags", "verified", "sources", "usage_window", "status", "stale_after"];
 export const OKF_READ_VERSIONS: readonly ["0.1", "0.2"];
 export const OKF_AUTHOR_VERSION: "0.2";
 export const OKF_CAPABILITIES: {
@@ -13,12 +14,50 @@ export const OKF_CAPABILITIES: {
   readonly explicitActorRequired: true;
 };
 
+export interface FrontmatterParseError {
+  code: "parse";
+  message: string;
+}
+
+export interface ReadDocumentResult {
+  path: string;
+  contents: string;
+  hash: string;
+  mtimeMs: number;
+  frontmatter: Record<string, unknown> | null;
+  frontmatterError?: FrontmatterParseError;
+}
+
+export interface UpdateDocumentOptions extends Record<string, unknown> {
+  actor?: string;
+  caller?: string;
+  expectedHash?: string;
+  expectedMtimeMs?: number;
+  generated?: { by?: string; at?: string };
+  now?: string;
+  resource?: unknown;
+  tags?: unknown;
+  verified?: unknown;
+  sources?: unknown;
+  usageWindow?: unknown;
+  usage_window?: unknown;
+  status?: unknown;
+  staleAfter?: unknown;
+  stale_after?: unknown;
+  unsetFields?: Array<(typeof MANAGED_FRONTMATTER_FIELDS)[number]>;
+}
+
+export interface DocumentMutationResult {
+  ok: true;
+  document: ReadDocumentResult;
+}
+
 export function bundleInfo(root: string): Promise<Record<string, unknown>>;
 export function listBundleTree(root: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export function validateBundle(root: string): Promise<{ ok: boolean; diagnostics: Array<Record<string, unknown>> }>;
-export function readDocument(root: string, relativePath: string): Promise<{ path: string; contents: string; hash: string; mtimeMs: number }>;
+export function readDocument(root: string, relativePath: string): Promise<ReadDocumentResult>;
 export function createDocument(root: string, relativePath: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
-export function updateDocument(root: string, relativePath: string, contents: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
+export function updateDocument(root: string, relativePath: string, contents: string, options?: UpdateDocumentOptions): Promise<DocumentMutationResult>;
 export function movePath(root: string, fromPath: string, toPath: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export function renamePath(root: string, relativePath: string, newName: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export function deletePath(root: string, relativePath: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;

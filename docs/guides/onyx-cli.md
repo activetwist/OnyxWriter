@@ -9,7 +9,7 @@ Reads: OKF 0.1, 0.2
 Authors: OKF 0.2
 ```
 
-`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.18` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
+`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.19` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
 
 ## Examples
 
@@ -37,6 +37,8 @@ Read a document and capture its hash:
 npm run onyx -- doc read --root .plandocs --path briefs/new-brief.md --json
 ```
 
+The JSON read result includes raw `contents`, `hash`, and `mtimeMs` plus parsed, unnormalized `frontmatter`. A document without frontmatter returns `{}`. Malformed, unterminated, or non-mapping frontmatter returns `frontmatter: null` and a typed `frontmatterError` while retaining the raw fields for recovery.
+
 Update with a stale-write precondition:
 
 ```sh
@@ -48,6 +50,23 @@ npm run onyx -- doc update \
   --actor process:your-updater \
   --json
 ```
+
+For OKF v0.2 standard-directory bundles, update preserves existing `resource`, `tags`, `verified`, `sources`, `usage_window`, `status`, and `stale_after` when a supplied full document omits them. Incoming frontmatter overrides preserved values, explicit metadata flags override incoming values, and `generated` is always refreshed from the current actor and timestamp.
+
+Clear managed values explicitly by repeating `--unset`:
+
+```sh
+onyx doc update \
+  --root .plandocs \
+  --path briefs/new-brief.md \
+  --content "# New Brief" \
+  --actor process:your-updater \
+  --unset tags \
+  --unset stale_after \
+  --json
+```
+
+The clearable names are exactly `resource`, `tags`, `verified`, `sources`, `usage_window`, `status`, and `stale_after`. Unknown, duplicate, `generated`, or simultaneously supplied-and-cleared fields fail with `metadata_invalid` before any document or audit write.
 
 Move a document and repair links/indexes:
 
@@ -99,4 +118,4 @@ The default `leave` mode preserves legacy timestamps. `authorship` and `review` 
 
 ## Audit Log
 
-Mutating commands append metadata-only records to `.onyx-agent-audit.jsonl` in the bundle root. Audit records include operation, path, result, and caller surface. They do not include document contents.
+Mutating commands append metadata-only records to `.onyx-agent-audit.jsonl` in the bundle root. Audit records include operation, path, result, and caller surface. Successful explicit clears add a sorted `removedFields` list. If that required clear audit cannot be written, the document is restored and the update fails. Audit records do not include document contents.

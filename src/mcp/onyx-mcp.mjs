@@ -16,6 +16,7 @@ import {
   renamePath,
   updateDocument,
   validateBundle,
+  MANAGED_FRONTMATTER_FIELDS,
   OKF_CAPABILITIES,
 } from "../lib/onyx-core/nodeRuntime.mjs";
 import { ONYX_VERSION } from "../lib/onyx-core/version.mjs";
@@ -56,6 +57,12 @@ const tools = [
     usageWindow: usageWindowSchema(),
     status: { type: "string", enum: ["draft", "stable", "deprecated"] },
     staleAfter: stringSchema("Absolute YYYY-MM-DD freshness horizon."),
+    unset: {
+      type: "array",
+      items: { type: "string", enum: [...MANAGED_FRONTMATTER_FIELDS] },
+      uniqueItems: true,
+      description: "Managed frontmatter fields to clear. generated is always refreshed and cannot be cleared.",
+    },
   }, ["path", "contents"]),
   tool("onyx.document.move", "Move a bundle path and repair links/indexes.", {
     from: stringSchema("Current bundle-relative path."),
@@ -120,7 +127,7 @@ async function callTool(name, args) {
     : name === "onyx.bundle.tree" ? await listBundleTree(root)
     : name === "onyx.document.read" ? await readDocument(root, args.path)
     : name === "onyx.document.create" ? await createDocument(root, args.path, { type: args.type, title: args.title, contents: args.contents, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, caller: "mcp" })
-    : name === "onyx.document.update" ? await updateDocument(root, args.path, args.contents, { expectedHash: args.expectedHash, expectedMtimeMs: args.expectedMtimeMs, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, caller: "mcp" })
+    : name === "onyx.document.update" ? await updateDocument(root, args.path, args.contents, { expectedHash: args.expectedHash, expectedMtimeMs: args.expectedMtimeMs, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, unsetFields: args.unset, caller: "mcp" })
     : name === "onyx.document.move" ? await movePath(root, args.from, args.to, { caller: "mcp" })
     : name === "onyx.document.rename" ? await renamePath(root, args.path, args.name, { caller: "mcp" })
     : name === "onyx.document.delete" ? await deletePath(root, args.path, { caller: "mcp" })

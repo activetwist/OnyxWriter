@@ -27,6 +27,6 @@ describe("standalone agent sidecars", () => {
       timeout: 15_000,
     });
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe("0.1.18");
+    expect(result.stdout.trim()).toBe("0.1.19");
   });
 });
