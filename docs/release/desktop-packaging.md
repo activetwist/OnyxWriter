@@ -6,10 +6,12 @@ Onyx Writer uses Tauri as the desktop shell and keeps the browser build availabl
 
 ```sh
 npm run tauri:check
-npm run tauri:build
+npm run tauri:build:local
 ```
 
-`npm run tauri:check` runs a Rust compile check against `src-tauri/Cargo.toml`. `npm run tauri:build` first compiles and verifies the standalone agent sidecars, runs the production web build, and then creates the Tauri desktop build and active platform bundles.
+`npm run tauri:check` runs a Rust compile check against `src-tauri/Cargo.toml`. `npm run tauri:build:local` compiles and verifies the standalone agent sidecars, runs the production web build, and creates the active platform bundles with updater artifacts disabled by `src-tauri/tauri.local.conf.json`.
+
+The base `npm run tauri:build` path retains updater-artifact creation for the separately authorized signed-release workflow. It requires the release signing environment and is not the local development default. Locally produced applications are unsigned or ad-hoc signed, are not notarized, and must never be uploaded as public release or updater assets.
 
 ## Bundled Agent Sidecars
 
@@ -17,7 +19,7 @@ The desktop application bundles `onyx` and `onyx-mcp` through Tauri `bundle.exte
 
 In 0.1.17 the bundled CLI also provides the desktop's explicit OKF migration engine. The desktop passes a reviewed plan to that exact bundled executable; it does not depend on a globally installed command or Node runtime.
 
-The local 0.1.19 build keeps that packaging boundary and adds shared-core managed-frontmatter preservation, structured reads, and explicit audited clearing. Both bundled sidecars report 0.1.19 and expose identical standard-directory update semantics; the MCP document resource remains raw Markdown text.
+The 0.1.19 source line keeps that packaging boundary and adds shared-core managed-frontmatter preservation, structured reads, and explicit audited clearing. Both bundled sidecars report 0.1.19 and expose identical standard-directory update semantics; the MCP document resource remains raw Markdown text.
 
 ```sh
 npm run agent:build

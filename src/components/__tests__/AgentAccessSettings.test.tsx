@@ -43,7 +43,7 @@ describe("AgentAccessSettings", () => {
   });
 
   it("surfaces refusal or installation failures without replacing status", async () => {
-    vi.mocked(installAgentAccess).mockRejectedValue(new Error("Refusing to overwrite non-link file /Users/ultron/.local/bin/onyx."));
+    vi.mocked(installAgentAccess).mockRejectedValue(new Error("Refusing to overwrite non-link file /Users/example/.local/bin/onyx."));
     const host = await renderSettings("/tmp/bundle");
 
     await click(buttonByText(host, "Install command-line tools"));
@@ -103,7 +103,7 @@ function buttonByText(host: HTMLElement, text: string): HTMLButtonElement {
 const bundledStatus: AgentAccessStatus = {
   desktopAvailable: true,
   version: "0.1.19",
-  binDir: "/Users/ultron/.local/bin",
+  binDir: "/Users/example/.local/bin",
   cli: tool("onyx", "bundled"),
   mcp: tool("onyx-mcp", "bundled"),
 };
@@ -126,7 +126,7 @@ function tool(name: "onyx" | "onyx-mcp", state: AgentAccessStatus["cli"]["state"
   return {
     name,
     bundledPath: `/Applications/Onyx Writer.app/Contents/MacOS/${name}`,
-    installPath: `/Users/ultron/.local/bin/${name}`,
+    installPath: `/Users/example/.local/bin/${name}`,
     state,
     message: state === "installed" ? "Installed command points to this application." : "Bundled and ready to install.",
   };

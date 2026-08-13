@@ -101,7 +101,7 @@ Run this checklist against the actual Tauri desktop shell before a release candi
 
 ## Linux Package QA
 
-- On JARVIS or another Linux QA machine, install the produced Linux artifact from `.artifacts/ROU-037-linux/` or the GitHub release download.
+- On a Linux QA machine, install the produced Linux artifact from `.artifacts/ROU-037-linux/` or the GitHub release download.
 - Confirm the application launches as Onyx Writer.
 - Confirm Open Bundle and Create Bundle can select real filesystem folders.
 - Confirm a nested OKF bundle inside a code project opens without managing the project root.

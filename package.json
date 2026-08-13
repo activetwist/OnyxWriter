@@ -20,6 +20,7 @@
     "tauri:dev": "tauri dev",
     "tauri:check": "cargo check --manifest-path src-tauri/Cargo.toml",
     "tauri:build": "tauri build",
+    "tauri:build:local": "tauri build --config src-tauri/tauri.local.conf.json",
     "agent:build": "node ./scripts/build-agent-sidecars.mjs",
     "agent:verify": "node ./scripts/verify-agent-sidecars.mjs",
     "test:sidecars": "npm run agent:build && npm run agent:verify && vitest run tests/agent-sidecars.test.ts",

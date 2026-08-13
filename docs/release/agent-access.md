@@ -48,7 +48,7 @@ The locally installed sidecars also power the desktop migration bridge without N
 
 ## Known Limitations
 
-- The locally installed macOS ARM64 build is ad-hoc signed. It is not Developer ID signed, notarized, or publicly published.
+- The locally installed macOS ARM64 build is ad-hoc signed. It is not Developer ID signed or notarized, and no `0.1.19` application binary is publicly distributed.
 - Public macOS distribution remains gated on the Apple Developer account, nested Developer ID signing, Hardened Runtime validation, and notarization.
 - Release-workflow mappings exist for macOS ARM64, Linux x64, Windows x64, and Windows ARM64, but only macOS ARM64 receives installed-runtime verification in ROU-068.
 - The Node agent runtime mirrors existing UI/Rust rules; deeper shared-core extraction can reduce drift later.

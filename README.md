@@ -6,7 +6,7 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.19` application includes the OKF v0.2 authoring and migration work from 0.1.17, actor error disambiguation from 0.1.18, and lossless managed-frontmatter updates with explicit audited clearing through the CLI and MCP. It is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
+Onyx Writer `0.1.19` is the current public source release. It includes OKF v0.2 authoring and migration, actor error disambiguation, and lossless managed-frontmatter updates with explicit audited clearing through the CLI and MCP. `v0.1.19` does not publish application binaries or updater artifacts. `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. Keep backups of important bundles and treat both lines as early software.
 
 OKF capability matrix:
 
@@ -31,7 +31,11 @@ OKF capability matrix:
 - Opt-in standard-directory v0.1 to v0.2 migration with dry-run plans, source-drift detection, complete checksummed recovery copies, rollback, and restore drills.
 - Experimental protected bundle storage with local encryption, passphrase-gated desktop unlock/edit/save, protected document/folder CRUD, protected-copy creation, and CLI workflows.
 
-## Downloads
+## Distribution
+
+The `v0.1.19` prerelease is source-only. Its manually attached release assets are a deterministic source archive and `SHA256SUMS`; generated source links may also appear in the GitHub interface. Do not treat locally built, ad-hoc-signed applications as release assets or updater candidates.
+
+To build `0.1.19` locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md).
 
 The `v0.1.15-alpha` GitHub release includes:
 
@@ -46,15 +50,47 @@ The `v0.1.15-alpha` GitHub release includes:
 
 The macOS app is not signed or notarized yet, so macOS may show a warning on first launch. Linux AppImage builds are not part of this alpha.
 
-`v0.1.1-alpha` was the first updater-enabled release. `v0.1.15-alpha` is intended to be discoverable from prior updater-enabled builds through the signed macOS and Windows updater paths. Linux DEB/RPM packages remain manual update assets. See [docs/release/auto-updates.md](docs/release/auto-updates.md).
+`v0.1.15-alpha` remains discoverable from prior updater-enabled builds through its signed macOS and Windows updater paths. Linux DEB/RPM packages remain manual update assets. The source-only `v0.1.19` release does not replace `latest.json` or participate in that updater channel. See [docs/release/auto-updates.md](docs/release/auto-updates.md).
 
 ## Setup
 
+Source builds are verified with Node.js 24.17.0 LTS, npm 11.13.0, and Rust 1.97.1; the Rust crate declares 1.77.2 as its minimum supported compiler. Tauri also requires Xcode Command Line Tools on macOS, WebView2 and Microsoft C++ build tools on Windows, or the native WebKit/GTK packages documented in [Linux Build](docs/release/linux-build.md).
+
 ```sh
-npm install
+git clone https://github.com/activetwist/OnyxWriter.git
+cd OnyxWriter
+git checkout v0.1.19
+npm ci
 ```
 
-Tauri builds also require the platform prerequisites for Rust and native webview support.
+Verify the source checkout before packaging:
+
+```sh
+npm run typecheck
+npm run test
+npm run build
+npm run tauri:check
+npm run agent:build
+npm run agent:verify
+npm run license:check
+```
+
+Create a local application without updater artifacts:
+
+```sh
+npm run tauri:build:local
+```
+
+The application is written beneath `src-tauri/target/release/bundle/`; on macOS the bundle is `src-tauri/target/release/bundle/macos/Onyx Writer.app`. Local builds are unsigned or ad-hoc signed, are not notarized, and must never be uploaded as public release or updater assets.
+
+After installing from the local application, open **Settings → Agent Access**, choose **Install command-line tools**, and verify the CLI:
+
+```sh
+onyx --version
+onyx version --json
+```
+
+MCP clients receive the same application version in the stdio server's `initialize` response. The Agent Access panel generates a configuration using the bundled `onyx-mcp` executable's absolute path.
 
 ## Development
 
@@ -72,7 +108,8 @@ npm run typecheck
 npm run test
 npm run build
 npm run tauri:check
-npm run tauri:build
+npm run agent:build
+npm run agent:verify
 npm run license:check
 ```
 
@@ -129,11 +166,14 @@ This product repository intentionally excludes local planning/runtime material s
 ## Known Limitations
 
 - Attested Computation, trust-tier/lifecycle rendering, and automatic upstream drift detection are deferred; the v0.2 consumer and authoring metadata families are supported without claiming those deferred features.
+- Managed-frontmatter preservation applies to standard-directory CLI and MCP writes; encrypted-folder and sealed write paths do not yet share that guarantee.
+- Protected-bundle `document.delete` remains unverified on every release host.
+- Metadata lost by an earlier destructive update cannot be reconstructed automatically; restore it from a known-good copy or version-control history.
 - Complex Markdown should be reviewed or edited in Raw mode when the validation/confidence rail says so.
 - macOS builds are unsigned and not notarized.
 - Linux AppImage packaging is not available yet.
-- `v0.1.1-alpha` should be installed manually; `v0.1.2-alpha` and later updater-enabled macOS/Windows releases can use the in-app updater path.
-- Windows x64 and Windows ARM64 builds are published from GitHub Actions, but should still be treated as alpha packages.
+- `v0.1.19` is source-only; `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
+- Existing Windows x64 and Windows ARM64 packages should still be treated as alpha packages.
 - Protected bundle storage is still experimental; keep recoverable backups while the alpha line matures.
 - There is no cloud sync, account system, collaboration, or hosted storage.
 

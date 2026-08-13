@@ -1,6 +1,6 @@
 # Auto Updates
 
-Onyx Writer uses the Tauri updater plugin for desktop auto-update checks. The update channel is GitHub Releases; no custom update server is required for the first public release path.
+Onyx Writer uses the Tauri updater plugin for desktop auto-update checks. The existing alpha update channel is GitHub Releases. A future stable channel should use an owned distribution domain after credentials and release infrastructure are available.
 
 ## Release Channel
 
@@ -11,6 +11,8 @@ https://github.com/activetwist/OnyxWriter/releases/latest/download/latest.json
 ```
 
 That file is expected to describe the latest signed updater artifact for the current platform. GitHub Release installer assets and updater payload assets are related but not identical.
+
+`v0.1.19` is source-only. It does not publish or replace `latest.json`, does not publish installer or updater assets, and must not become discoverable through the in-app updater. `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
 
 Manual install assets:
 
@@ -28,7 +30,7 @@ Updater payload assets:
 
 `v0.1.0-alpha` cannot update itself because it was built before updater code, updater permissions, endpoint config, and update signing were added.
 
-The first updater-enabled release must be installed manually. After that, later releases can be discovered and installed from inside Onyx Writer.
+`v0.1.1-alpha` was the first updater-enabled release and had to be installed manually. `v0.1.2-alpha` and later updater-enabled macOS/Windows releases can be discovered and installed from inside Onyx Writer when a later signed binary release exists. This history does not make the source-only `v0.1.19` release updater-enabled.
 
 ## Signing Keys
 
@@ -69,9 +71,9 @@ The private key and password must never be committed, pasted into release notes,
 
 ## GitHub Actions
 
-`.github/workflows/release.yml` is tag-triggered and uses standard GitHub-hosted runners. Standard runners are currently free for public repositories, but the workflow still avoids unnecessary cost and storage by:
+`.github/workflows/release.yml` is manual-only and uses standard GitHub-hosted runners. It has no push or tag trigger. A run requires an exact existing release tag plus explicit confirmation that signed binaries should be published. The workflow avoids unnecessary cost and storage by:
 
-- running package builds only on tags or manual dispatch;
+- running package builds only after the manual signed-binary gate is confirmed and the requested tag matches `package.json`;
 - creating draft releases for review;
 - avoiding larger runners;
 - relying on release assets instead of long-lived intermediate artifacts.
@@ -89,23 +91,18 @@ Linux in-app updater support is deferred until AppImage packaging is reliable. D
 
 ## Manual Release Procedure
 
-1. Confirm the working source has passed verification.
+1. Confirm the tagged source has passed verification and the tag exactly matches `v` plus the `package.json` version.
 2. Confirm GitHub repository secrets exist:
    - `TAURI_SIGNING_PRIVATE_KEY`
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-3. Tag the updater-enabled release:
-
-```sh
-git tag v0.1.15-alpha
-git push origin v0.1.15-alpha
-```
-
-4. Wait for GitHub Actions to produce a draft release.
-5. Inspect the draft release assets.
-6. Confirm macOS includes both the manual DMG and updater archive/signature metadata.
-7. Confirm Linux includes DEB/RPM manual assets.
-8. Confirm Windows includes x64 and ARM64 MSI/NSIS assets plus generated signatures.
-9. Publish the release when assets and notes are correct.
+3. Open **Actions → Signed Binary Release (Manual) → Run workflow**.
+4. Enter the exact existing tag and enable the signed-binary publication confirmation.
+5. Wait for GitHub Actions to produce a draft release.
+6. Inspect the draft release assets.
+7. Confirm macOS includes both the manual DMG and updater archive/signature metadata.
+8. Confirm Linux includes DEB/RPM manual assets.
+9. Confirm Windows includes x64 and ARM64 MSI/NSIS assets plus generated signatures.
+10. Publish the release when assets and notes are correct.
 
 ## Test Update Flow
 
@@ -134,4 +131,4 @@ The app should distinguish:
 
 ## Linux AppImage Decision
 
-Tauri's in-app Linux updater path is AppImage-oriented. The current public alpha produced DEB/RPM packages, while AppImage bundling timed out during the JARVIS verification pass. For the next release, Linux users can still install manual DEB/RPM packages. In-app Linux updates should be enabled only after AppImage packaging is verified.
+Tauri's in-app Linux updater path is AppImage-oriented. The current public alpha produced DEB/RPM packages, while AppImage bundling timed out during a private Linux QA verification pass. For the next binary release, Linux users can still install manual DEB/RPM packages. In-app Linux updates should be enabled only after AppImage packaging is verified.

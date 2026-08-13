@@ -1,18 +1,59 @@
-name: Release
+name: Signed Binary Release (Manual)
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
+    inputs:
+      release_tag:
+        description: "Existing tag to build (must equal v plus package.json version)"
+        required: true
+        type: string
+      publish_signed_binaries:
+        description: "Confirm this authorized run may build and draft signed binary assets"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  validate-release:
+    name: Validate requested release tag
+    if: ${{ inputs.publish_signed_binaries }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+
+      - name: Validate tag against package version
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const requested = process.env.RELEASE_TAG ?? "";
+          const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+          const expected = `v${version}`;
+
+          if (!/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(requested)) {
+            throw new Error(`Invalid release tag: ${JSON.stringify(requested)}`);
+          }
+          if (requested !== expected) {
+            throw new Error(`Requested tag ${requested} does not match package version ${expected}`);
+          }
+          NODE
+
   publish-tauri:
     name: Build ${{ matrix.name }}
+    if: ${{ inputs.publish_signed_binaries }}
+    needs: validate-release
     runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +81,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -96,8 +139,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Onyx Writer ${{ github.ref_name }}"
+          tagName: ${{ inputs.release_tag }}
+          releaseName: "Onyx Writer ${{ inputs.release_tag }}"
           releaseBody: "See release notes and assets for this Onyx Writer build."
           releaseDraft: true
           prerelease: false

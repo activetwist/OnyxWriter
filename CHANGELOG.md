@@ -1,0 +1,47 @@
+# Changelog
+
+All notable user-visible changes to Onyx Writer are recorded here. New release work must add a concise entry before publication.
+
+## 0.1.19
+
+- Preserve non-managed frontmatter during standard-directory CLI and MCP updates, expose structured reads, and require an explicit audited operation to clear managed metadata.
+
+## 0.1.18
+
+- Distinguish invalid actor metadata from missing required actor metadata across agent-facing errors.
+
+## 0.1.17
+
+- Add OKF v0.2 authoring, validation, and opt-in standard-directory v0.1-to-v0.2 migration with recovery and rollback safeguards.
+
+## 0.1.16
+
+- Bundle standalone `onyx` CLI and `onyx-mcp` stdio sidecars with the desktop application and align version reporting across surfaces.
+
+## 0.1.15
+
+- Correct active-document metrics visibility in the editor toolbar.
+
+## 0.1.14
+
+- Add active-document inbound-link, outbound-link, word, and visible-character metrics.
+
+## 0.1.13
+
+- Add protected bundle document and folder create, read, update, move, and delete workflows after unlock.
+
+## 0.1.12
+
+- Add passphrase-gated protected bundle unlock, edit, save, copy, and recovery-oriented storage workflows.
+
+## 0.1.11
+
+- Correct public version reporting across packaged application surfaces.
+
+## 0.1.10
+
+- Add governed local agent access and experimental encrypted bundle storage foundations.
+
+## 0.1.9
+
+First public alpha. Changelog begins here.

@@ -166,24 +166,24 @@ ROU-048 ingress discovery on this Mac:
 - VM name from QEMU process: `Windows11`
 - Network backend: `vmnet-shared`
 - Mac bridge interface: `bridge100`
-- Mac bridge IP: `192.168.64.1`
-- Likely Windows guest IP from ARP/MAC mapping: `192.168.64.2`
-- Guest MAC from QEMU process and ARP: `82:E4:89:19:4D:FA`
-- SSH test to `192.168.64.2:22`: timed out
-- Ping test to `192.168.64.2`: no reply
-- Follow-up SSH port test to `192.168.64.2:22`: succeeded
-- SSH user supplied by operator: `Stanton`
-- SSH authentication test for `Stanton@192.168.64.2`: rejected public key with `Permission denied (publickey,password,keyboard-interactive)`
-- Client offered Mac key fingerprint: `SHA256:ZlheBMnZnBzltTFI0W4XhQAB+4/Z4djN2Yg35v6A1IM`
+- Example host bridge IP: `192.0.2.1`
+- Example Windows guest IP: `192.0.2.2`
+- Example guest MAC: `02:00:5E:10:00:02`
+- Initial SSH test to the private guest: timed out
+- Initial ping test to the private guest: no reply
+- Follow-up SSH port test to the private guest: succeeded
+- SSH user: `build-user`
+- Initial SSH authentication test: rejected the public key with `Permission denied (publickey,password,keyboard-interactive)`
+- Client key fingerprint: `<mac-public-key-fingerprint>`
 
 The Windows VM is reachable over SSH after installing the Mac public key in the Windows administrator key path.
 
 Current verified host/toolchain:
 
-- Windows VM IP: `192.168.64.2`
-- Windows user: `Stanton`
-- Remote identity: `win-ff9lq5vtc7o\stanton`
-- Hostname: `WIN-FF9LQ5VTC7O`
+- Windows VM IP: private; use `192.0.2.2` in examples
+- Windows user: `build-user`
+- Remote identity: `windows-build-host\build-user`
+- Hostname: `windows-build-host`
 - Windows version: Windows 11 Pro per VM UI; `Get-ComputerInfo` over SSH reported `WindowsProductName: Windows 10 Pro`, `WindowsVersion: 2009`, build/HAL `10.0.26100.1`, which is consistent with current Windows 11 internals.
 - Architecture: ARM64
 - PowerShell: `5.1.26100.8655`
@@ -198,7 +198,7 @@ Current verified host/toolchain:
 - LLVM/Clang: `C:\Program Files\LLVM\bin\clang.exe`
 - VBSCRIPT optional capability: Installed
 - WebView2 Runtime: `149.0.4022.80`
-- Source path: `C:\Users\Stanton\onyxwriter-windows-build\OnyxWriter`
+- Source path: `C:\Users\build-user\onyxwriter-windows-build\OnyxWriter`
 - Verification:
   - `npm ci`: passed
   - `npm run typecheck`: passed
@@ -208,11 +208,11 @@ Current verified host/toolchain:
   - `npm audit --audit-level=high`: passed; one moderate DOMPurify advisory remains below the fail threshold
   - `npm run tauri:check`: passed when run through `VsDevCmd.bat` with LLVM on `PATH`
 - Artifact paths:
-  - `C:\Users\Stanton\onyxwriter-windows-build\OnyxWriter\src-tauri\target\release\bundle\msi\Onyx Writer_0.1.3_arm64_en-US.msi`
-  - `C:\Users\Stanton\onyxwriter-windows-build\OnyxWriter\src-tauri\target\release\bundle\nsis\Onyx Writer_0.1.3_arm64-setup.exe`
+  - `C:\Users\build-user\onyxwriter-windows-build\OnyxWriter\src-tauri\target\release\bundle\msi\Onyx Writer_0.1.3_arm64_en-US.msi`
+  - `C:\Users\build-user\onyxwriter-windows-build\OnyxWriter\src-tauri\target\release\bundle\nsis\Onyx Writer_0.1.3_arm64-setup.exe`
 - Desktop copies:
-  - `C:\Users\Stanton\Desktop\OnyxWriter-Windows-ARM64\Onyx Writer_0.1.3_arm64_en-US.msi`
-  - `C:\Users\Stanton\Desktop\OnyxWriter-Windows-ARM64\Onyx Writer_0.1.3_arm64-setup.exe`
+  - `C:\Users\build-user\Desktop\OnyxWriter-Windows-ARM64\Onyx Writer_0.1.3_arm64_en-US.msi`
+  - `C:\Users\build-user\Desktop\OnyxWriter-Windows-ARM64\Onyx Writer_0.1.3_arm64-setup.exe`
 - Checksums:
   - MSI: `884422F196CC4A5AE38B3017A419A488A6797FD49882B531DB31BE480CCDDF13`, 5,599,232 bytes
   - NSIS EXE: `AD1978832F2695150663BEAF5E83FD6156AB8B0C4E159E30E403CCED07FE1BB2`, 4,093,296 bytes

@@ -19,6 +19,7 @@ Exclude:
 - `.amphion/` and Command Deck databases
 - `.agent/`, `.agents/`, and `AGENTS.md`
 - `.plandocs/`
+- `.worktrees/`
 - `.vscode/mcp.json`
 - `ops/amphion.json`
 - `node_modules/`
@@ -27,26 +28,25 @@ Exclude:
 - local `.env*`, credentials, logs, caches, and machine-specific files
 - updater private keys, updater passwords, and local signing files such as `*.key`
 
-## Why Not Push Local `main` Directly
+## Why Not Push the Internal Checkout Directly
 
-The local development repository has tracked internal planning/runtime files in prior commits. Deleting those files from the current branch would not remove them from Git history. A direct push of local `main` would therefore publish internal history.
+The internal development checkout has tracked planning/runtime files in prior commits and may contain unrelated operator changes. Deleting those files in a later commit does not remove them from Git history. Never push that checkout's local `main`, force-update the public branch, or use a dirty working tree as the release source.
 
-The first GitHub publication must use a clean publication branch or export repository with a fresh root commit containing only the public file set.
+The public repository's `origin/main` is the canonical publication base. Continue its history through a dedicated isolated worktree rooted at the current remote tip.
 
-## First Push Workflow
+## Publication Workflow
 
-1. Verify local development branch is clean except expected local-only ignored files.
-2. Build a clean export from the current working tree, excluding local-only paths listed above.
-3. Initialize a fresh Git repository in the export directory.
-4. Commit the sanitized file set as the first public commit.
-5. Push the export branch to `git@github.com:activetwist/OnyxWriter.git` while the repository remains private.
-6. Inspect the pushed branch on GitHub and confirm excluded files are absent.
+1. Fetch `origin` normally and record the remote `main` object id.
+2. Create a dedicated branch and worktree from `origin/main` under the ignored `.worktrees/` directory.
+3. Reapply only the intended public changes. If private commits are the source, use `git cherry-pick --no-commit`, inspect the resulting tree, and create new commits with public-safe metadata.
+4. Verify every introduced path and the complete tracked tree against the exclusion and secret scans below.
+5. Run the full release-prep checks from that isolated worktree.
+6. Confirm the candidate remains a descendant of the recorded remote tip, then push it as a fast-forward update to `origin/main` without force.
+7. Fetch and inspect the remote branch, tag, release metadata, and release assets after publication.
 
 ## Continuing Development
 
-Continue feature work in the local development repository. When refreshing the private GitHub branch, rebuild the clean export from the current source rather than pushing local internal history.
-
-If the public repository ever becomes the primary development repository, migrate local planning tooling into a separate private repo or keep it outside Git entirely.
+Continue internal feature work in its own checkout, but treat each public release candidate as a discrete clean-room publication task based on `origin/main`. Planning tooling remains local and outside the published history.
 
 ## Release Signing Hygiene
 
@@ -73,9 +73,13 @@ Both commands should produce no output.
 Before each publication push:
 
 ```sh
+npm ci
 npm run typecheck
 npm run test
 npm run build
+npm run tauri:check
+npm run agent:build
+npm run agent:verify
 npm run license:check
 npm audit --audit-level=high
 ```
@@ -87,3 +91,13 @@ git ls-files | rg '(^\\.amphion/|^\\.agent/|^\\.agents/|^AGENTS\\.md$|^\\.plando
 ```
 
 The command should produce no output.
+
+Also inspect newly introduced commit metadata and paths before pushing:
+
+```sh
+git log --format='%H %an <%ae>' ORIGIN_MAIN..HEAD
+git diff --name-only ORIGIN_MAIN..HEAD
+git grep -nE '(BEGIN .*PRIVATE|TAURI_SIGNING_PRIVATE_KEY|/Users/[^/]+|C:\\Users\\[^\\]+)'
+```
+
+Review every match; documentation-safe examples such as `/Users/example` are acceptable, but real operator names, private hostnames, internal addresses, credentials, and signing material are not.

@@ -1,10 +1,10 @@
 # Linux Build Verification
 
-ROU-037 verifies Linux packaging on JARVIS (`sembetu@10.119.1.88`).
+ROU-037 verified Linux packaging on a private Ubuntu build host. Host-specific names, accounts, addresses, and absolute paths are intentionally omitted.
 
 ## Host Inventory
 
-- Hostname: JARVIS
+- Hostname: private Linux QA host
 - Distribution: Ubuntu 24.04.4 LTS
 - Architecture: x86_64
 - Kernel: Linux 6.8.0-124-generic
@@ -67,18 +67,18 @@ Remote source path will be recorded during execution.
 Remote source path:
 
 ```text
-/home/sembetu/onyxwriter-linux-build/ROU-037-source
+$HOME/onyxwriter-linux-build/ROU-037-source
 ```
 
 User-local Node install:
 
 ```text
-/home/sembetu/onyxwriter-linux-build/tools/node-v24
+$HOME/onyxwriter-linux-build/tools/node-v24
 node v24.16.0
 npm 11.13.0
 ```
 
-Passed on JARVIS:
+Passed on the Linux QA host:
 
 ```sh
 npm ci
@@ -107,11 +107,11 @@ Build result:
 
 ```text
 Built application at:
-/home/sembetu/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/onyxwriter
+$HOME/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/onyxwriter
 
 Bundled:
-/home/sembetu/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/deb/Onyx Writer_0.1.0_amd64.deb
-/home/sembetu/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/rpm/Onyx Writer-0.1.0-1.x86_64.rpm
+$HOME/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/deb/Onyx Writer_0.1.0_amd64.deb
+$HOME/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/rpm/Onyx Writer-0.1.0-1.x86_64.rpm
 ```
 
 Collected local artifacts:
@@ -148,7 +148,7 @@ The GitHub Actions release workflow intentionally builds Linux with `--bundles d
 
 ## Prerequisites
 
-JARVIS initially lacked DBus/WebKitGTK/Tauri Linux dependencies and did not allow passwordless sudo from this session. These packages were required before the successful package build:
+The Linux QA host initially lacked DBus/WebKitGTK/Tauri Linux dependencies and did not allow passwordless sudo from the build session. These packages were required before the successful package build:
 
 Recommended Ubuntu prerequisite install:
 
@@ -170,7 +170,7 @@ sudo apt-get install -y \
   patchelf
 ```
 
-After those packages are installed, rerun from JARVIS:
+After those packages are installed, rerun from the Linux QA host:
 
 ```sh
 export PATH="$HOME/onyxwriter-linux-build/tools/node-v24/bin:$PATH"
@@ -182,5 +182,5 @@ npm run tauri:build
 Expected artifact search path:
 
 ```text
-/home/sembetu/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/
+$HOME/onyxwriter-linux-build/ROU-037-source/src-tauri/target/release/bundle/
 ```

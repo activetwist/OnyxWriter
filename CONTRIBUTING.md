@@ -6,6 +6,8 @@ Before opening a pull request:
 
 - Open an issue with a clear reproduction, expected behavior, and environment details.
 - Keep pull requests focused on one problem or feature.
+- Install the locked dependency graph with `npm ci`.
+- Add a concise `CHANGELOG.md` entry for every user-visible release change.
 - Run the verification commands before submitting a pull request:
 
 ```sh
