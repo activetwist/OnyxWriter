@@ -4,7 +4,7 @@
 
 It is designed for agent IDEs that support MCP. The sidecar is launched by the agent client and communicates over stdio only. It does not open a localhost port, run as a background server, or expose raw filesystem writes.
 
-MCP initialize reports application version `0.1.17` and `capabilities.okf` with reads `0.1`/`0.2`, authors `0.2`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
+MCP initialize reports application version `0.1.18` and `capabilities.okf` with reads `0.1`/`0.2`, authors `0.2`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
 
 ## Example Configuration
 
@@ -64,6 +64,8 @@ The sidecar exposes governed tools:
 Tool inputs are schema-bound and bundle-relative unless a source asset path is explicitly requested. Mutating tools reject unsafe paths, reserved concept-file misuse, and stale writes where preconditions are supplied.
 
 The create/update schemas expose actor, resource, tags, generated, verified, sources, usage window, status, and stale-after fields. A v0.2 bundle write requires an explicit actor and refreshes generated provenance; 0.1 and undeclared bundles are not upgraded implicitly. Migration apply is deliberately absent from MCP because migration requires an operator-reviewed dry-run and exact plan-hash confirmation.
+
+Actor identities use `human:<name>`, `process:<name>`, or `<tool>/<version>` with no surrounding whitespace. A missing or empty actor returns `error.data.code: "actor_required"`; a supplied malformed actor returns `error.data.code: "actor_invalid"`, and `error.data.actor` contains the exact rejected input. Clients should branch on that typed data rather than parsing human-readable message text.
 
 ## Security Model
 

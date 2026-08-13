@@ -6,7 +6,7 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.17` application adds the OKF v0.2 authoring and migration work described here but is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
+Onyx Writer `0.1.15-alpha` remains the current public alpha release. The locally built `0.1.18` application includes the OKF v0.2 authoring and migration work from 0.1.17 and gives CLI/MCP callers distinct typed errors for missing versus malformed actor identities. It is ad-hoc signed, not notarized, and not publicly published. Keep backups of important bundles and treat both lines as early software.
 
 OKF capability matrix:
 

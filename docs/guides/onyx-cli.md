@@ -9,7 +9,7 @@ Reads: OKF 0.1, 0.2
 Authors: OKF 0.2
 ```
 
-`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.17` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
+`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.18` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
 
 ## Examples
 
@@ -82,6 +82,8 @@ npm run onyx -- graph export --root .plandocs --json
 ## OKF v0.2 Metadata
 
 Create/update accept `--actor`, `--resource`, `--tags-json`, `--verified-json`, `--sources-json`, `--usage-window-json`, `--status`, and `--stale-after`. When a bundle declares 0.2, an explicit valid actor is required and `generated.at` is refreshed. These options do not silently upgrade a 0.1 or undeclared bundle.
+
+Valid actors use `human:<name>`, `process:<name>`, or `<tool>/<version>` with no surrounding whitespace. JSON errors use `actor_required` when the actor is absent or empty and `actor_invalid` when a supplied value does not match those forms. An `actor_invalid` payload includes the exact rejected value in `details.actor`; callers should branch on the typed code instead of parsing the message.
 
 ## Explicit Migration
 

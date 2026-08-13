@@ -16,8 +16,9 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "anonymous.md", type: "Reference" } } },
-      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "authored.md", type: "Reference", actor: "human:test", sources: [{ resource: "urn:test" }], status: "stable" } } },
-      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.document.delete", arguments: { path: "index.md" } } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "invalid.md", type: "Reference", actor: "Claude-Project-Manager" } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "authored.md", type: "Reference", actor: "human:test", sources: [{ resource: "urn:test" }], status: "stable" } } },
+      { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "onyx.document.delete", arguments: { path: "index.md" } } },
     ]);
     expect(responses[0].result.capabilities.okf).toMatchObject({ reads: ["0.1", "0.2"], authors: "0.2" });
     const tools = responses[1].result.tools as Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
@@ -25,8 +26,14 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
     expect(create?.inputSchema.properties).toEqual(expect.objectContaining({ actor: expect.anything(), generated: expect.anything(), verified: expect.anything(), sources: expect.anything(), usageWindow: expect.anything(), status: expect.anything(), staleAfter: expect.anything() }));
     expect(tools.some((tool) => /migrat/i.test(tool.name))).toBe(false);
     expect(responses[2].error.data.code).toBe("actor_required");
-    expect(JSON.parse(responses[3].result.content[0].text).ok).toBe(true);
-    expect(responses[4].error.data.code).toBe("reserved");
+    expect(responses[2].error.message).toBe("An explicit OKF actor is required for v0.2 authoring.");
+    expect(responses[3].error).toMatchObject({
+      code: -32000,
+      message: 'Actor "Claude-Project-Manager" is not valid. Use human:<name>, process:<name>, or <tool>/<version>.',
+      data: { code: "actor_invalid", path: "invalid.md", actor: "Claude-Project-Manager" },
+    });
+    expect(JSON.parse(responses[4].result.content[0].text).ok).toBe(true);
+    expect(responses[5].error.data.code).toBe("reserved");
   });
 });
 

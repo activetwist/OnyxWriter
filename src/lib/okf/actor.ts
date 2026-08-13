@@ -3,7 +3,7 @@ import { isActor } from "./v02";
 export const OKF_ACTOR_STORAGE_KEY = "onyxwriter.okfActor";
 
 export function validateActor(actor: string): string {
-  const value = actor.trim();
+  const value = actor;
   if (!isActor(value)) {
     throw new Error("Set an explicit OKF actor such as human:alex, process:nightly, or tool/version before authoring v0.2.");
   }

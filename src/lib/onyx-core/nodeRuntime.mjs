@@ -513,8 +513,15 @@ function ensureConceptDocument(relativePath, contents, defaults) {
 
 export function prepareStandaloneV02Document(relativePath, raw, options = {}) {
   if (documentKindForPath(relativePath) !== "concept") return String(raw);
-  const actor = String(options.actor ?? options.generated?.by ?? "").trim();
-  if (!isActor(actor)) throw new OnyxCoreError("actor_required", "An explicit OKF actor is required for v0.2 authoring.", { path: relativePath });
+  const actor = String(options.actor ?? options.generated?.by ?? "");
+  if (!actor) throw new OnyxCoreError("actor_required", "An explicit OKF actor is required for v0.2 authoring.", { path: relativePath });
+  if (!isActor(actor)) {
+    throw new OnyxCoreError(
+      "actor_invalid",
+      `Actor ${JSON.stringify(actor)} is not valid. Use human:<name>, process:<name>, or <tool>/<version>.`,
+      { path: relativePath, actor },
+    );
+  }
   if (options.actor && options.generated?.by && options.actor !== options.generated.by) {
     throw new OnyxCoreError("actor_mismatch", "actor and generated.by must identify the same writer.", { path: relativePath });
   }

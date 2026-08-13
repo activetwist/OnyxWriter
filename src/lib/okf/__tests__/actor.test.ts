@@ -6,7 +6,7 @@ describe("OKF actor identity", () => {
     expect(validateActor(actor)).toBe(actor);
   });
 
-  it.each(["", "alex", "human:", "agent/", "human: alex"])("rejects %s", (actor) => {
+  it.each(["", "alex", "human:", "agent/", "human: alex", " process:x", "process:x ", "a:b:c"])("rejects %s", (actor) => {
     expect(() => validateActor(actor)).toThrow("explicit OKF actor");
   });
 

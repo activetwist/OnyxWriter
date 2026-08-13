@@ -1,6 +1,6 @@
 # Protected Bundles Guide
 
-Protected bundle storage remains experimental in the local `0.1.17` line. Keep recoverable backups until the feature graduates from alpha.
+Protected bundle storage remains experimental in the local `0.1.18` line. Keep recoverable backups until the feature graduates from alpha.
 
 ## What It Does
 
