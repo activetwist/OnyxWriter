@@ -4,6 +4,8 @@ Onyx Writer is a local-first editor for Open Knowledge Format bundles. A bundle 
 
 The app also includes a JSONM design-system runtime. JSONM definitions are validated and compiled into constrained CSS variables for the app shell, editor, validation panel, and document preview surface. Bundled archetypes ship with the app, while imported JSONM files are stored as app configuration outside OKF bundles.
 
+[![OKF BundleDex](https://bundledex.net/static-badge.svg)](https://bundledex.net)
+
 ## Status
 
 Onyx Writer `0.1.19` is the current public source release. It includes OKF v0.2 authoring and migration, actor error disambiguation, and lossless managed-frontmatter updates with explicit audited clearing through the CLI and MCP. `v0.1.19` does not publish application binaries or updater artifacts. `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. Keep backups of important bundles and treat both lines as early software.
