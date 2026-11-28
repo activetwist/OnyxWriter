@@ -132,7 +132,7 @@ Avoid:
 Use external links normally:
 
 ```markdown
-[Open Knowledge Format](https://github.com/google/open-knowledge-format)
+[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
 ```
 
 ## Images and Assets

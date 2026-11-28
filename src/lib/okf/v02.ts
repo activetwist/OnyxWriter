@@ -1,3 +1,4 @@
+import { classifyLink, resolveInternalLink } from "./links";
 import type { Frontmatter, FrontmatterValue, OkfActorEvent, OkfSource } from "./types";
 
 export const OKF_V02_STATUS_VALUES = ["draft", "stable", "deprecated"] as const;
@@ -69,4 +70,34 @@ export function normalizedV02Metadata(frontmatter: Frontmatter): {
     status,
     ...(typeof frontmatter.stale_after === "string" ? { staleAfter: frontmatter.stale_after } : {}),
   };
+}
+
+/** Frontmatter fields whose values are paths or URIs (OKF v0.3 §6.2). */
+export const OKF_PATH_FIELDS = ["resource", "sources[].resource", "superseded_by", "computation", "executor.resource", "attester.resource"] as const;
+
+/** Every path-field value in a concept's frontmatter, labeled with its field name. Non-string values are skipped. */
+export function pathFieldValues(frontmatter: Frontmatter): Array<{ field: string; value: string }> {
+  const values: Array<{ field: string; value: string }> = [];
+  const add = (field: string, value: unknown) => {
+    if (typeof value === "string" && value.trim()) values.push({ field, value: value.trim() });
+  };
+  add("resource", frontmatter.resource);
+  if (Array.isArray(frontmatter.sources)) {
+    for (const source of frontmatter.sources) if (isPlainMapping(source)) add("sources[].resource", source.resource);
+  }
+  add("superseded_by", frontmatter.superseded_by);
+  add("computation", frontmatter.computation);
+  if (isPlainMapping(frontmatter.executor)) add("executor.resource", frontmatter.executor.resource);
+  if (isPlainMapping(frontmatter.attester)) add("attester.resource", frontmatter.attester.resource);
+  return values;
+}
+
+/**
+ * Resolve a path-field value to a bundle path with the same rules as links (§6): a URI is external, a leading `/`
+ * resolves from the bundle root, anything else from the file's directory; a target outside the root is external.
+ * Scope descriptors (prose) and URLs return undefined. No v0.2 root-fallback is applied.
+ */
+export function resolvePathField(value: string, fromPath: string): string | undefined {
+  if (classifyLink(value) === "external") return undefined;
+  return resolveInternalLink(value, fromPath)?.split("#")[0];
 }

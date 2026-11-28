@@ -26,7 +26,7 @@ export interface OkfDocument {
   lineEnding?: "\n" | "\r\n";
 }
 
-export type OkfDeclaredVersion = "0.1" | "0.2" | "undeclared" | "unknown";
+export type OkfDeclaredVersion = "0.1" | "0.2" | "0.3" | "undeclared" | "unknown";
 
 export interface OkfActorEvent {
   by: string;

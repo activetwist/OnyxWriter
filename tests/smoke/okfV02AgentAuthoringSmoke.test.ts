@@ -37,8 +37,8 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
       { jsonrpc: "2.0", id: 19, method: "resources/read", params: { uri: "onyx://document/probe-a.md" } },
       { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "onyx.document.delete", arguments: { path: "index.md", actor: "process:mcp-update" } } },
     ]);
-    expect(responses[0].result.serverInfo.version).toBe("0.1.21");
-    expect(responses[0].result.capabilities.okf).toMatchObject({ reads: ["0.1", "0.2"], authors: "0.2" });
+    expect(responses[0].result.serverInfo.version).toBe("0.1.22");
+    expect(responses[0].result.capabilities.okf).toMatchObject({ reads: ["0.1", "0.2", "0.3"], authors: "0.3" });
     const tools = responses[1].result.tools as Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
     const create = tools.find((tool) => tool.name === "onyx.document.create");
     const update = tools.find((tool) => tool.name === "onyx.document.update");

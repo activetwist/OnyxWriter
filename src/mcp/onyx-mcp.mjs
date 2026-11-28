@@ -24,6 +24,7 @@ import {
 import { ONYX_VERSION } from "../lib/onyx-core/version.mjs";
 
 const ROOT = parseRoot(process.argv.slice(2));
+const VERDICT_TOOLS = new Set(["onyx.bundle.validate", "onyx.links.check"]);
 
 const tools = [
   tool("onyx.bundle.info", "Return current bundle metadata.", {}),
@@ -157,6 +158,8 @@ async function callTool(name, args) {
     : name === "onyx.impact" ? await impactSince(root, args.since)
     : undefined;
   if (result === undefined) throw rpcError(-32602, `Unknown tool: ${name}`);
+  // A failed verdict is a tool-level error so MCP clients cannot read it as success; the full verdict stays in the body.
+  if (VERDICT_TOOLS.has(name) && result && result.ok === false) return { ...textResult(result), isError: true };
   return textResult(result);
 }
 

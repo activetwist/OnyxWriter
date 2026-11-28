@@ -19,7 +19,7 @@ The desktop application bundles `onyx` and `onyx-mcp` through Tauri `bundle.exte
 
 In 0.1.17 the bundled CLI also provides the desktop's explicit OKF migration engine. The desktop passes a reviewed plan to that exact bundled executable; it does not depend on a globally installed command or Node runtime.
 
-The local 0.1.21 line keeps that packaging boundary and adds actor-accurate, failure-aware audit records to the 0.1.20 shared change/impact surface. Both bundled sidecars report 0.1.21 and expose identical caller/actor, cursor, refusal, and standard-directory mutation semantics; the MCP document resource remains raw Markdown text.
+The local 0.1.21 line kept that packaging boundary and added actor-accurate, failure-aware audit records to the 0.1.20 shared change/impact surface. The local 0.1.22 line adds OKF v0.3 support with the same boundary. Both bundled sidecars report 0.1.22 and expose identical caller/actor, cursor, refusal, and standard-directory mutation semantics; the MCP document resource remains raw Markdown text.
 
 ```sh
 npm run agent:build

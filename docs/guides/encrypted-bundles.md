@@ -1,6 +1,6 @@
 # Protected Bundles Guide
 
-Protected bundle storage remains experimental in the local `0.1.21` development line. Keep recoverable backups until the feature graduates from alpha.
+Protected bundle storage remains experimental in the local `0.1.22` development line. Keep recoverable backups until the feature graduates from alpha.
 
 ## What It Does
 
@@ -59,7 +59,7 @@ If the remote manifest generation changed, the write fails with a conflict inste
 
 New protected bundles use an OKF v0.2 root index and a frontmatter-free log. v0.2 concept writes require an explicit actor and refresh `generated`. Protecting an existing 0.1 bundle preserves its declaration; existing protected/sealed bundles are explicitly excluded from the v0.1 migration command.
 
-The managed-frontmatter merge and explicit-clear contract inherited from 0.1.19 applies to standard-directory `document.update` through the standalone CLI/MCP core. Protected encrypted-folder and sealed-bundle write semantics are unchanged in 0.1.21.
+The managed-frontmatter merge and explicit-clear contract inherited from 0.1.19 applies to standard-directory `document.update` through the standalone CLI/MCP core. Protected encrypted-folder and sealed-bundle write semantics are unchanged in 0.1.22, except that both now apply governed authoring to declared 0.3 bundles and refuse concept writes into a bundle that declares an unknown OKF version.
 
 ## Sealed Bundle Prototype
 

@@ -12,7 +12,7 @@ ROU-057 introduced the first governed local agent-access source surface. ROU-068
 - Standalone `onyx` and `onyx-mcp` executables bundled through Tauri `externalBin`.
 - Safe macOS Install/Repair action for user-owned `~/.local/bin` command links.
 - MCP configuration that points directly at the bundled sidecar.
-- Deterministic version reporting shared with local application version `0.1.21`.
+- Deterministic version reporting shared with local application version `0.1.22`.
 - Discoverable OKF capabilities: reads 0.1/0.2, authors 0.2, and reports the configured bundle declaration separately.
 - Actor-aware v0.2 create/update schemas across CLI and MCP.
 - Typed `actor_required` and `actor_invalid` failures that distinguish absent identity from malformed supplied input while preserving the rejected value in structured data.
@@ -51,7 +51,7 @@ The locally installed sidecars also power the desktop migration bridge without N
 
 ## Known Limitations
 
-- The locally installed macOS ARM64 0.1.21 build is ad-hoc signed. It is not Developer ID signed or notarized, and no 0.1.21 application binary or updater is publicly distributed.
+- The local macOS ARM64 0.1.22 build is ad-hoc signed. It is not Developer ID signed or notarized, and no 0.1.22 application binary or updater is publicly distributed.
 - Public macOS distribution remains gated on the Apple Developer account, nested Developer ID signing, Hardened Runtime validation, and notarization.
 - Release-workflow mappings exist for macOS ARM64, Linux x64, Windows x64, and Windows ARM64, but only macOS ARM64 receives installed-runtime verification in ROU-068.
 - The Node agent runtime mirrors existing UI/Rust rules; deeper shared-core extraction can reduce drift later.

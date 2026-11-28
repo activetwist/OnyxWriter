@@ -5,11 +5,14 @@ export class OnyxCoreError extends Error {
 }
 
 export const MANAGED_FRONTMATTER_FIELDS: readonly ["resource", "tags", "verified", "sources", "usage_window", "status", "stale_after"];
-export const OKF_READ_VERSIONS: readonly ["0.1", "0.2"];
-export const OKF_AUTHOR_VERSION: "0.2";
+export const OKF_READ_VERSIONS: readonly ["0.1", "0.2", "0.3"];
+export const OKF_AUTHOR_VERSION: "0.3";
+export const OKF_GOVERNED_VERSIONS: readonly ["0.2", "0.3"];
+export function isGovernedOkfVersion(version: string): boolean;
+export function assertAuthorableVersion(declaredVersion: string, relativePath: string): void;
 export const OKF_CAPABILITIES: {
-  readonly reads: readonly ["0.1", "0.2"];
-  readonly authors: "0.2";
+  readonly reads: readonly ["0.1", "0.2", "0.3"];
+  readonly authors: "0.3";
   readonly preservesUnknownFrontmatter: true;
   readonly explicitActorRequired: true;
 };
@@ -109,7 +112,7 @@ export function refreshManagedIndexes(root: string, options?: Record<string, unk
 export function checkLinks(root: string): Promise<{ ok: boolean; links: Array<Record<string, unknown>>; broken: Array<Record<string, unknown>> }>;
 export function graphSummary(root: string): Promise<{ nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>> }>;
 export function hashText(value: string): string;
-export function declaredOkfVersion(rawRootIndex?: string): "0.1" | "0.2" | "undeclared" | "unknown";
+export function declaredOkfVersion(rawRootIndex?: string): "0.1" | "0.2" | "0.3" | "undeclared" | "unknown";
 export function normalizeVerified(value: unknown): Array<{ by: string; at?: string }>;
 export function validateOkfText(relativePath: string, raw: string, knownPaths?: Set<string>): {
   errors: Array<Record<string, unknown>>;

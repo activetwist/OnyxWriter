@@ -98,8 +98,8 @@ describe("governed Onyx agent access", () => {
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       ok: true,
-      application: { name: "Onyx Writer", version: "0.1.21" },
-      okf: { reads: ["0.1", "0.2"], authors: "0.2", preservesUnknownFrontmatter: true, explicitActorRequired: true },
+      application: { name: "Onyx Writer", version: "0.1.22" },
+      okf: { reads: ["0.1", "0.2", "0.3"], authors: "0.3", preservesUnknownFrontmatter: true, explicitActorRequired: true },
     });
   });
 
@@ -299,6 +299,34 @@ describe("governed Onyx agent access", () => {
     expect(JSON.parse(cli.stderr)).toMatchObject({ ok: false, code: "reserved" });
   });
 
+  it("marks failed MCP verdicts as tool errors with the full verdict body", async () => {
+    const root = await tempBundle("0.2");
+    await writeFile(path.join(root, "clean.md"), "---\ntype: note\ntitle: Clean\n---\n\n# Clean\n", "utf8");
+    const passing = await runMcp(root, [
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "onyx.bundle.validate", arguments: {} } },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "onyx.links.check", arguments: {} } },
+    ]);
+    for (const response of passing) {
+      expect((response as { result: { isError?: boolean } }).result.isError).toBeUndefined();
+      expect(parseMcpText(response).ok).toBe(true);
+    }
+
+    await writeFile(path.join(root, "untyped.md"), "---\ntitle: Untyped\n---\n\nSee [missing](missing.md).\n", "utf8");
+    const failing = await runMcp(root, [
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.bundle.validate", arguments: {} } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.links.check", arguments: {} } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.bundle.info", arguments: {} } },
+    ]);
+    const byId = new Map(failing.map((response) => [(response as { id: number }).id, response]));
+    const validate = byId.get(3) as { result: { isError?: boolean } };
+    expect(validate.result.isError).toBe(true);
+    expect(parseMcpText(validate)).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "frontmatter.type.required" })]) });
+    const links = byId.get(4) as { result: { isError?: boolean } };
+    expect(links.result.isError).toBe(true);
+    expect(parseMcpText(links)).toMatchObject({ ok: false, broken: [expect.objectContaining({ href: "missing.md" })] });
+    expect((byId.get(5) as { result: { isError?: boolean } }).result.isError).toBeUndefined();
+  });
+
   it("returns identical change navigation JSON through CLI and MCP with interoperable cursors", async () => {
     const root = await tempBundle();
     await writeFile(path.join(root, "target.md"), "---\ntype: note\ntitle: Target\n---\n\n# Target\n", "utf8");
@@ -379,7 +407,7 @@ describe("governed Onyx agent access", () => {
 
     expect(responses).toHaveLength(3);
     expect((responses[0] as { result?: { serverInfo?: { version?: string } } }).result?.serverInfo?.version).toBe(ONYX_VERSION);
-    expect((responses[0] as { result?: { capabilities?: { okf?: { authors?: string } } } }).result?.capabilities?.okf?.authors).toBe("0.2");
+    expect((responses[0] as { result?: { capabilities?: { okf?: { authors?: string } } } }).result?.capabilities?.okf?.authors).toBe("0.3");
     const createPayload = parseMcpText(responses[1]);
     const validatePayload = parseMcpText(responses[2]);
     expect(JSON.stringify(createPayload)).toContain("mcp.md");

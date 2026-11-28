@@ -51,7 +51,7 @@ describe("encrypted folder storage", () => {
       const listing = await listEncryptedFolder(root, "correct horse battery staple");
       expect(listing.documents).toContain("notes/alpha.md");
       expect(reopened.contents).toContain("generated:");
-      expect((await readEncryptedDocument(root, "correct horse battery staple", "index.md")).contents).toContain('okf_version: "0.2"');
+      expect((await readEncryptedDocument(root, "correct horse battery staple", "index.md")).contents).toContain('okf_version: "0.3"');
       expect((await readEncryptedDocument(root, "correct horse battery staple", "log.md")).contents.startsWith("---")).toBe(false);
 
       await expect(readFile(path.join(root, "notes", "alpha.md"), "utf8")).rejects.toThrow();

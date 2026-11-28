@@ -4,7 +4,7 @@
 
 It is designed for agent IDEs that support MCP. The sidecar is launched by the agent client and communicates over stdio only. It does not open a localhost port, run as a background server, or expose raw filesystem writes.
 
-MCP initialize reports application version `0.1.21` and `capabilities.okf` with reads `0.1`/`0.2`, authors `0.2`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
+MCP initialize reports application version `0.1.22` and `capabilities.okf` with reads `0.1`/`0.2`/`0.3`, authors `0.3`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
 
 ## Example Configuration
 

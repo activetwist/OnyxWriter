@@ -1,5 +1,6 @@
 import { parseOkfDocument, serializeOkfDocument } from "./frontmatter";
 import { validateActor } from "./actor";
+import { isGovernedOkfVersion } from "./capabilities";
 import type { Frontmatter, OkfDeclaredVersion, OkfSource } from "./types";
 import { isIsoDate, isIsoDateTime, OKF_V02_STATUS_VALUES, type OkfStatus } from "./v02";
 
@@ -31,7 +32,14 @@ export function prepareDocumentForWrite(
   actor: string,
   at = new Date().toISOString(),
 ): string {
-  if (declaredVersion !== "0.2") return raw;
+  if (declaredVersion === "unknown") {
+    // Refuse rather than silently write a concept without provenance into a bundle whose OKF version we cannot author.
+    if (parseOkfDocument(path, raw).kind === "concept") {
+      throw new Error("This bundle declares an OKF version Onyx Writer cannot author (version_unsupported). Nothing was written.");
+    }
+    return raw;
+  }
+  if (!isGovernedOkfVersion(declaredVersion)) return raw;
   return authorV02Document(path, raw, actor, at);
 }
 

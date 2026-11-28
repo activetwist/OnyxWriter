@@ -1,4 +1,4 @@
-import { classifyLink, extractMarkdownLinks } from "../okf/links";
+import { extractMarkdownLinks } from "../okf/links";
 
 export interface IndexedDocumentLink {
   fromPath: string;
@@ -10,9 +10,9 @@ export interface IndexedDocumentLink {
 }
 
 export function indexDocumentLinks(fromPath: string, markdown: string, knownPaths: Set<string>): IndexedDocumentLink[] {
-  const withoutImages = markdown.replace(/!\[[^\]]*]\([^)]+\)/g, "");
-  return extractMarkdownLinks(withoutImages, fromPath, knownPaths).map((link) => {
-    const kind = link.targetPath ? "internal" : classifyLink(link.href) === "external" ? "external" : classifyLink(link.href) === "anchor" ? "anchor" : "other";
+  // The scanner skips images and code itself (OKF v0.3 §4.2, §6), so the source is passed through unchanged.
+  return extractMarkdownLinks(markdown, fromPath, knownPaths).map((link) => {
+    const kind = link.targetPath ? "internal" : link.kind === "external" ? "external" : link.kind === "anchor" ? "anchor" : "other";
     return {
       fromPath,
       href: link.href,

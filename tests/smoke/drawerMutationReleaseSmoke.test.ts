@@ -43,7 +43,7 @@ describe("drawer mutation release smoke test", () => {
 
     const index = updateManagedIndexContent("# Drawer\n\n<!-- onyxwriter:index:start -->\nold\n<!-- onyxwriter:index:end -->\n", generateIndexBlock(tree));
     expect(index).toContain("<!-- onyxwriter:index:start -->");
-    expect(index).toContain("- [Orders](tables/orders.md)");
+    expect(index).toContain("* [Orders](tables/orders.md)");
     expect(index).not.toContain("old");
   });
 });

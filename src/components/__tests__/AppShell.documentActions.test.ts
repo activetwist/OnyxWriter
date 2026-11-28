@@ -159,6 +159,24 @@ describe("AppShell document actions", () => {
     expect(window.prompt).not.toHaveBeenCalled();
   });
 
+  it("writes managed index entries with frontmatter titles in the * form (OKF v0.3 §8)", async () => {
+    const host = await renderOpenBundle();
+    await act(async () => {
+      buttonByLabel(host, "New document").click();
+    });
+    await setDialogValue(host, "notes/alpha");
+    await submitDialog(host);
+    await waitFor(() => workspaceApi.writeWorkspaceFile.mock.calls.some(([, relativePath]) => String(relativePath).endsWith("index.md")));
+    const indexWrites = workspaceApi.writeWorkspaceFile.mock.calls.filter(([, relativePath]) => String(relativePath).endsWith("index.md"));
+    expect(indexWrites.length).toBeGreaterThan(0);
+    for (const [, relativePath, contents] of indexWrites) {
+      expect(String(relativePath).split("/").some((part) => part.startsWith("."))).toBe(false);
+      const block = String(contents).slice(String(contents).indexOf("<!-- onyxwriter:index:start -->"));
+      expect(block).not.toMatch(/^- \[/m);
+    }
+    expect(indexWrites.some(([, , contents]) => /^\* \[/m.test(String(contents)))).toBe(true);
+  });
+
   it("stages folder rename through an app-owned dialog", async () => {
     const host = await renderOpenBundle();
 

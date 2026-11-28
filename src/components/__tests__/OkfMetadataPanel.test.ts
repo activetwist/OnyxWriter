@@ -14,6 +14,12 @@ describe("OkfMetadataPanel", () => {
     expect(host.querySelector("button")).toBeNull();
   });
 
+  it("offers governed metadata editing for declared 0.3", async () => {
+    const host = await renderPanel("0.3", vi.fn());
+    expect(host.textContent).not.toContain("Legacy-safe editing");
+    expect(Array.from(host.querySelectorAll("button")).some((item) => item.textContent === "Apply metadata")).toBe(true);
+  });
+
   it("authors metadata with the configured actor", async () => {
     const onChange = vi.fn();
     const host = await renderPanel("0.2", onChange);
@@ -31,7 +37,7 @@ describe("OkfMetadataPanel", () => {
   });
 });
 
-async function renderPanel(declaredVersion: "0.1" | "0.2", onChange: (raw: string) => void): Promise<HTMLDivElement> {
+async function renderPanel(declaredVersion: "0.1" | "0.2" | "0.3", onChange: (raw: string) => void): Promise<HTMLDivElement> {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);

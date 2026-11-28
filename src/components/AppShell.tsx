@@ -52,9 +52,9 @@ import {
 } from "../lib/workspace/api";
 import { defaultConceptContents, ensureMarkdownPath } from "../lib/workspace/operations";
 import { SEED_DRAWER_FILES, SEED_DRAWER_TITLE } from "../lib/workspace/seedDrawer";
-import { ancestorFolderPaths, isImageEntry, linkableMarkdownPaths, markdownPaths, normalizeWorkspacePath } from "../lib/workspace/tree";
+import { ancestorFolderPaths, isEditableMarkdown, isImageEntry, linkableMarkdownPaths, markdownPaths, normalizeWorkspacePath } from "../lib/workspace/tree";
 import type { WorkspaceEntry } from "../lib/workspace/types";
-import { defaultIndexContent, generateDirectoryIndexBlock, indexableDirectoryPaths, indexPathForDirectory, updateManagedIndexContent } from "../lib/workspace/indexManager";
+import { defaultIndexContent, generateDirectoryIndexBlock, indexableDirectoryPaths, indexPathForDirectory, isDotPath, updateManagedIndexContent, type IndexEntryMetadata } from "../lib/workspace/indexManager";
 import { repairMovedLinksFrom } from "../lib/workspace/linkRepair";
 import { findWorkspaceEntry, mutationStatus, planDelete, planMove, planRename, remapSelectedPath, type DrawerMutationPlan } from "../lib/workspace/mutations";
 import { forgetRecentDrawer, loadRecentDrawers, rememberDrawer, type RecentWorkspace } from "../lib/workspace/recentWorkspaces";
@@ -68,6 +68,8 @@ import {
   normalizeOpenableExternalHref,
   parseOkfDocument,
   declaredOkfVersion,
+  isGovernedOkfVersion,
+  OKF_AUTHOR_VERSION,
   loadStoredActor,
   prepareDocumentForWrite,
   relativeMarkdownHref,
@@ -419,6 +421,23 @@ export function AppShell() {
     if (!rootPath || rootPath === SAMPLE_DRAWER_ROOT) return;
     if (encryptedSession && rootPath === encryptedSession.rootPath) return;
     const directories = indexableDirectoryPaths(tree);
+    // Index entries carry each concept's frontmatter title and description (OKF v0.3 §8), matching the core.
+    const metadata: IndexEntryMetadata = new Map();
+    await Promise.all(
+      markdownPaths(tree)
+        .filter((path) => isEditableMarkdown(path) && !isDotPath(path))
+        .map(async (path) => {
+          try {
+            const { frontmatter } = parseOkfDocument(path, await readWorkspaceFile(rootPath, path));
+            metadata.set(path, {
+              title: typeof frontmatter.title === "string" ? frontmatter.title : undefined,
+              description: typeof frontmatter.description === "string" ? frontmatter.description : undefined,
+            });
+          } catch {
+            metadata.set(path, {});
+          }
+        }),
+    );
     await Promise.all(
       directories.map(async (directoryPath) => {
         const indexPath = indexPathForDirectory(directoryPath);
@@ -426,9 +445,9 @@ export function AppShell() {
         try {
           existing = await readWorkspaceFile(rootPath, indexPath);
         } catch {
-          existing = defaultIndexContent(tree, directoryPath);
+          existing = defaultIndexContent(tree, directoryPath, metadata);
         }
-        const updated = updateManagedIndexContent(existing, generateDirectoryIndexBlock(tree, directoryPath));
+        const updated = updateManagedIndexContent(existing, generateDirectoryIndexBlock(tree, directoryPath, "Documents", metadata));
         await writeWorkspaceFile(rootPath, indexPath, updated);
       }),
     );
@@ -915,7 +934,7 @@ export function AppShell() {
     if (!okfActor) {
       setSettingsOpen(true);
       setSettingsTab("okf-authoring");
-      setState((current) => ({ ...current, status: "Set an explicit OKF author identity before creating a v0.2 seed bundle." }));
+      setState((current) => ({ ...current, status: "Set an explicit OKF author identity before creating a seed bundle." }));
       return;
     }
     if (await directoryHasEntries(selected)) {
@@ -927,7 +946,7 @@ export function AppShell() {
     setState((current) => ({ ...current, status: "Creating seed bundle." }));
     const authoredAt = new Date().toISOString();
     for (const file of SEED_DRAWER_FILES) {
-      await writeWorkspaceFile(selected, file.path, prepareDocumentForWrite(file.path, file.contents, "0.2", okfActor, authoredAt));
+      await writeWorkspaceFile(selected, file.path, prepareDocumentForWrite(file.path, file.contents, OKF_AUTHOR_VERSION, okfActor, authoredAt));
     }
     const tree = await refreshTree(selected);
     await refreshManagedIndex(selected, tree);
@@ -1304,8 +1323,10 @@ export function AppShell() {
     if (!state.rootPath || state.rootPath === SAMPLE_DRAWER_ROOT) return;
     const path = ensureMarkdownPath(input);
     if (knownPaths.has(path)) throw new Error(`Document already exists: ${path}`);
-    if (bundleOkfVersion === "0.2" && !okfActor) throw new Error("Set an explicit OKF author identity in Settings before creating a v0.2 concept.");
-    const contents = bundleOkfVersion === "0.2"
+    if (bundleOkfVersion === "unknown") throw new Error("This bundle declares an OKF version Onyx Writer cannot author (version_unsupported).");
+    const governed = isGovernedOkfVersion(bundleOkfVersion);
+    if (governed && !okfActor) throw new Error("Set an explicit OKF author identity in Settings before creating a governed OKF concept.");
+    const contents = governed
       ? defaultConceptContents("Concept", "New Concept", okfActor)
       : `---\ntype: Concept\ntitle: New Concept\ndescription: \ntags: []\n---\n\n# New Concept\n`;
     if (encryptedSession && state.rootPath === encryptedSession.rootPath) {
@@ -1928,10 +1949,10 @@ export function AppShell() {
             <div className="settings-intro">
               <span className="eyebrow">Current declaration: {bundleOkfVersion}</span>
               <h3>Explicit OKF migration</h3>
-              <p>Migration is never triggered by open, save, create, update, index refresh, protection, or MCP. It is available only for a standard directory bundle that declares OKF 0.1.</p>
+              <p>Migration is never triggered by open, save, create, update, index refresh, protection, or MCP. It is available only for a standard directory bundle that declares OKF 0.1 (to 0.2) or OKF 0.2 (to 0.3).</p>
             </div>
-            <button className="primary-button" type="button" disabled={!state.rootPath || isEncryptedBundle || bundleOkfVersion !== "0.1"} onClick={() => setMigrationOpen(true)}>
-              Upgrade to OKF 0.2…
+            <button className="primary-button" type="button" disabled={!state.rootPath || isEncryptedBundle || (bundleOkfVersion !== "0.1" && bundleOkfVersion !== "0.2")} onClick={() => setMigrationOpen(true)}>
+              {bundleOkfVersion === "0.2" ? "Upgrade to OKF 0.3…" : "Upgrade to OKF 0.2…"}
             </button>
           </section>
         ) : settingsTab === "design-system" && designState ? (
@@ -1972,6 +1993,7 @@ export function AppShell() {
         actor={okfActor}
         onClose={() => setMigrationOpen(false)}
         onApplied={() => openWorkspacePath(state.rootPath, { restoreSession: false })}
+        declaredVersion={bundleOkfVersion === "0.2" ? "0.2" : "0.1"}
       />
       {protectedUnlockRequest ? (
         <ProtectedBundleUnlockDialog

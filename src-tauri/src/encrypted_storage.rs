@@ -22,7 +22,12 @@ const FORMAT: &str = "onyx.encrypted-folder";
 const MANIFEST_FORMAT: &str = "onyx.encrypted-folder.manifest";
 const VERSION: u8 = 1;
 
-const DEFAULT_INDEX: &str = "---\nokf_version: \"0.2\"\n---\n\n# Bundle Index\n\nThis protected Onyx Writer bundle is managed locally.\n";
+fn default_index() -> String {
+    format!(
+        "---\nokf_version: \"{}\"\n---\n\n# Bundle Index\n\nThis protected Onyx Writer bundle is managed locally.\n",
+        crate::okf_fs::OKF_AUTHOR_VERSION
+    )
+}
 const DEFAULT_LOG: &str = "# Bundle Log\n\n";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -229,7 +234,7 @@ pub fn initialize_encrypted_folder(
         &data_key,
         manifest,
         "index.md",
-        DEFAULT_INDEX,
+        &default_index(),
         1,
     )?;
     manifest = put_document(&root_path, &data_key, manifest, "log.md", DEFAULT_LOG, 1)?;
@@ -1146,7 +1151,7 @@ mod tests {
         let read =
             read_encrypted_document(root.clone(), "secret".into(), "index.md".into()).unwrap();
         assert!(read.contents.contains("Bundle Index"));
-        assert!(read.contents.contains("okf_version: \"0.2\""));
+        assert!(read.contents.contains("okf_version: \"0.3\""));
         let log = read_encrypted_document(root.clone(), "secret".into(), "log.md".into()).unwrap();
         assert!(!log.contents.starts_with("---"));
         let written = write_encrypted_document(

@@ -69,6 +69,35 @@ describe("OkfMigrationDialog", () => {
     expect(host.textContent).toContain("Save a human:<id> actor");
     expect(button(host, "Run dry-run").disabled).toBe(true);
   });
+
+  it("offers the 0.2 to 0.3 step without legacy timestamp choices and lists report-only findings", async () => {
+    const v03Plan = {
+      ...plan,
+      fromVersion: "0.2",
+      toVersion: "0.3",
+      defaultRecoveryDirectory: "/tmp/bundle-migration-0.2-to-0.3",
+      summary: { conceptCount: 3, reportOnlyCount: 2 },
+      ambiguousCitations: undefined,
+      reportOnly: { rootMetadataMissing: ["title"], deprecatedWithoutSupersededBy: [], listSupersededBy: ["notes/old.md"], dateTimesWithoutOffset: [], trustTierLoss: [] },
+    };
+    tauri.invoke.mockImplementation((command: string) => command === "plan_okf_migration" ? Promise.resolve(v03Plan) : Promise.resolve({ ok: true }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(React.createElement(OkfMigrationDialog, {
+      open: true,
+      rootPath: "/tmp/bundle",
+      actor: "process:operator",
+      onClose: vi.fn(),
+      onApplied: vi.fn(),
+      declaredVersion: "0.2",
+    })));
+    expect(host.textContent).toContain("Upgrade OKF 0.2 to 0.3");
+    expect(host.textContent).not.toContain("Legacy timestamp treatment");
+    await act(async () => button(host, "Run dry-run").click());
+    expect(host.textContent).toContain("superseded_by is a list: notes/old.md");
+    expect(host.textContent).toContain("root index.md lacks: title");
+  });
 });
 
 function button(host: HTMLElement, label: string): HTMLButtonElement {

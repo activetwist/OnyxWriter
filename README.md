@@ -6,14 +6,14 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.21` is the current local development line. It makes the audit chain of custody actor-accurate and failure-aware on top of the 0.1.20 replayable change/impact surface. Public `v0.1.19` remains source-only, and `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. The local 0.1.21 build is ad-hoc signed and is not a public updater artifact. Keep backups of important bundles and treat every line as early software.
+Onyx Writer `0.1.22` is the current local development line. It adds OKF v0.3 reading, authoring, validation, and an explicit 0.2-to-0.3 migration on top of the 0.1.21 actor-accurate audit chain. Public `v0.1.19` remains source-only, and `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. The local 0.1.22 build is ad-hoc signed and is not a public updater artifact. Keep backups of important bundles and treat every line as early software.
 
 OKF capability matrix:
 
-- Reads: OKF 0.1 and 0.2, including undeclared bundles on a best-effort basis.
-- Authors: OKF 0.2 for newly created bundles and explicit v0.2 writes.
-- Existing 0.1 and undeclared bundles are never silently upgraded on open or save.
-- The validator implements the v0.2 consumer obligations, and the authoring paths produce conformant OKF v0.2 bundles when required metadata is supplied.
+- Reads: OKF 0.1, 0.2, and 0.3, including undeclared bundles on a best-effort basis.
+- Authors: OKF 0.3 for newly created bundles; declared 0.2 bundles keep their declaration and receive the same governed authoring.
+- Existing 0.1, 0.2, and undeclared bundles are never silently upgraded on open or save. Upgrades go through `onyx migrate` or the desktop migration dialog only.
+- Conformance targets the upstream [OKF specification](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81af/SPEC.md) at commit `527e81af`. Onyx Writer reads it strictly: where the spec permits latitude, the validator keeps the stricter check. See [OKF v0.3 support](docs/architecture/20261127-okf-v03-support.md).
 
 ## Features
 
@@ -36,7 +36,7 @@ OKF capability matrix:
 
 The `v0.1.19` prerelease is source-only. Its manually attached release assets are a deterministic source archive and `SHA256SUMS`; generated source links may also appear in the GitHub interface. Do not treat locally built, ad-hoc-signed applications as release assets or updater candidates.
 
-To build the public `0.1.19` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md). The unpushed 0.1.21 development line uses the same process from its exact contracted commit.
+To build the public `0.1.19` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md). The unpushed 0.1.22 development line uses the same process from its exact contracted commit.
 
 The `v0.1.15-alpha` GitHub release includes:
 
@@ -168,14 +168,14 @@ This product repository intentionally excludes local planning/runtime material s
 
 ## Known Limitations
 
-- Attested Computation, trust-tier/lifecycle rendering, and automatic upstream drift detection are deferred; the v0.2 consumer and authoring metadata families are supported without claiming those deferred features.
+- Attested Computation, trust-tier/lifecycle rendering, and automatic upstream drift detection are deferred; the v0.2/v0.3 consumer and authoring metadata families are supported without claiming those deferred features.
 - Managed-frontmatter preservation applies to standard-directory CLI and MCP writes; encrypted-folder and sealed write paths do not yet share that guarantee.
 - Protected-bundle `document.delete` remains unverified on every release host.
 - Metadata lost by an earlier destructive update cannot be reconstructed automatically; restore it from a known-good copy or version-control history.
 - Complex Markdown should be reviewed or edited in Raw mode when the validation/confidence rail says so.
 - macOS builds are unsigned and not notarized.
 - Linux AppImage packaging is not available yet.
-- Local 0.1.21 is not published; `v0.1.19` remains the public source-only line and `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
+- Local 0.1.22 is not published; `v0.1.19` remains the public source-only line and `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
 - Existing Windows x64 and Windows ARM64 packages should still be treated as alpha packages.
 - Protected bundle storage is still experimental; keep recoverable backups while the alpha line matures.
 - There is no cloud sync, account system, collaboration, or hosted storage.

@@ -5,11 +5,11 @@
 It is intended for humans, scripts, CI, and local agents that prefer CLI execution over MCP. It requires an explicit bundle root and uses the same local authoring rules as Onyx Writer: safe paths, reserved-file protection, OKF validation, link repair, and deterministic index refresh.
 
 ```text
-Reads: OKF 0.1, 0.2
-Authors: OKF 0.2
+Reads: OKF 0.1, 0.2, 0.3
+Authors: OKF 0.3
 ```
 
-`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.21` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
+`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.22` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `0.3`, `undeclared`, or `unknown` separately from tool capabilities.
 
 ## Examples
 
@@ -127,11 +127,13 @@ Both queries are read-only. They do not append an audit event, persist cursors, 
 - `1`: general error.
 - `3`: stale-write conflict.
 - `64`: command usage error.
-- `65`: unsafe path or reserved-file operation.
+- `65`: unsafe path or reserved-file operation; also a failed verdict from `bundle validate` (any error) or `links check` (any broken link).
 
-## OKF v0.2 Metadata
+`bundle validate` and `links check` exit `0` only when the result is `ok: true`. Warnings alone keep exit `0`. A failed verdict prints the same JSON body as a passing one, so scripts can rely on the exit status and still read the diagnostics. Over MCP, the same failed verdicts return `isError: true` with the full verdict in the tool result.
 
-Every governed mutator requires `--actor`: create, update, move, rename, delete, index refresh, asset import, and migration plan/apply. Create/update also accept `--resource`, `--tags-json`, `--verified-json`, `--sources-json`, `--usage-window-json`, `--status`, and `--stale-after`. When a bundle declares 0.2, `generated.at` is refreshed. These options do not silently upgrade a 0.1 or undeclared bundle.
+## OKF Metadata (declared 0.2 and 0.3)
+
+Every governed mutator requires `--actor`: create, update, move, rename, delete, index refresh, asset import, and migration plan/apply. Create/update also accept `--resource`, `--tags-json`, `--verified-json`, `--sources-json`, `--usage-window-json`, `--status`, and `--stale-after`. When a bundle declares 0.2 or 0.3, `generated` is stamped from the actor and the current time. These options never change a bundle's declaration and do not silently upgrade a 0.1 or undeclared bundle. A concept write into a bundle that declares an unknown OKF version is refused with `version_unsupported` and audited, rather than written without provenance.
 
 Valid actors use `human:<name>`, `process:<name>`, or `<tool>/<version>` with no surrounding whitespace. JSON errors use `actor_required` when the actor is absent or empty and `actor_invalid` when a supplied value does not match those forms. An `actor_invalid` payload includes the exact rejected value in `details.actor`; callers should branch on the typed code instead of parsing the message.
 
@@ -145,7 +147,27 @@ onyx migrate apply --root ./legacy --plan-file plan.json --actor human:operator 
 onyx migrate restore --recovery-dir ./legacy-migration-0.1-to-0.2 --target /tmp/legacy-restore-drill --confirm --json
 ```
 
-The default `leave` mode preserves legacy timestamps. `authorship` and `review` require a `human:<id>` actor; per-document overrides are accepted through `--per-document-json`. Apply refuses a changed source or existing recovery path, verifies a complete external recovery copy before mutation, and writes a report plus restore runbook.
+`migrate plan` picks the step from the declared version: 0.1 migrates to 0.2, and 0.2 migrates to 0.3. Any other declaration is refused with `version_not_migratable`.
+
+For 0.1 to 0.2, the default `leave` mode preserves legacy timestamps. `authorship` and `review` require a `human:<id>` actor; per-document overrides are accepted through `--per-document-json`.
+
+For 0.2 to 0.3, `--timestamp-mode` is ignored. The step follows upstream's "From v0.2" recipe:
+
+- It sets `okf_version: "0.3"` on the root `index.md` and leaves every other byte of that file alone.
+- It prefixes `/` onto any path field that resolves only from the bundle root.
+- It removes frontmatter from `log.md` files.
+- It converts scalar `tags` to a list.
+- It reports without writing anything that needs judgement: a missing root `title` or `description`, a deprecated concept without `superseded_by`, a list-shaped `superseded_by`, a date-time without an offset, and a concept whose verification is older than `generated.at` and so loses its trust tier.
+- It never touches a concept's own `okf_version`.
+- It creates no `log.md` when the bundle has none.
+
+Both steps share the same safeguards:
+
+- Dot-prefixed paths such as `.git` and `.claude` are neither migrated nor copied. Onyx's own audit log is the one exception: it is kept and restored.
+- Inside a git work tree, the plan records HEAD and refuses uncommitted changes (`git_dirty`). Apply refuses if HEAD has moved since the plan.
+- Apply refuses a changed source or an existing recovery path, and verifies a complete external recovery copy before changing anything.
+- If the migrated bundle fails validation, apply rolls back.
+- Apply writes a report and a restore runbook.
 
 ## Audit Log
 

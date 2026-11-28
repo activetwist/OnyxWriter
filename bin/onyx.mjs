@@ -36,6 +36,8 @@ const args = parseArgs(process.argv.slice(2));
 try {
   const result = await dispatch(args);
   writeResult(result, args.flags.json);
+  const verdictExit = verdictExitCodeFor(args, result);
+  if (verdictExit) process.exitCode = verdictExit;
 } catch (error) {
   writeError(error, args.flags.json);
   process.exit(exitCodeFor(error));
@@ -264,6 +266,16 @@ function writeError(error, json) {
   else process.stderr.write(`${payload.code}: ${payload.message}\n`);
 }
 
+// Verdict commands report a failed check with a nonzero exit so scripted verification can fail.
+// The JSON body is identical either way; only the exit status carries the verdict.
+// (Declared inside the function: the top-level await above runs before any module-level const below it.)
+function verdictExitCodeFor({ positionals }, result) {
+  const verdictCommands = ["bundle validate", "links check"];
+  const verdictFailedExit = 65;
+  if (!verdictCommands.includes(positionals.slice(0, 2).join(" "))) return 0;
+  return result && typeof result === "object" && result.ok === false ? verdictFailedExit : 0;
+}
+
 function exitCodeFor(error) {
   const code = error && typeof error.code === "string" ? error.code : "";
   if (code === "conflict" || code === "source_changed" || code === "plan_stale") return 3;
@@ -309,7 +321,7 @@ Sealed bundle prototype:
   onyx sealed write --target bundle.onyxsealed --passphrase "..." --path notes/example.md --content-file update.md --actor human:you
 
 Explicit OKF migration (standard directory bundles only):
-  onyx migrate plan --root ./bundle --timestamp-mode leave --actor human:you --json
+  onyx migrate plan --root ./bundle --timestamp-mode leave --actor human:you --json   (declared 0.1 -> 0.2, or declared 0.2 -> 0.3)
   onyx migrate apply --root ./bundle --plan-file plan.json --actor human:you --confirm --confirm-plan-hash HASH [--recovery-dir PATH]
   onyx migrate restore --recovery-dir PATH --target EMPTY_PATH --confirm
 

@@ -15,9 +15,9 @@ export function OkfAuthoringSettings({ actor, onSave }: OkfAuthoringSettingsProp
   return (
     <section className="settings-content okf-authoring-settings" aria-labelledby="okf-authoring-title">
       <div className="settings-intro">
-        <span className="eyebrow">OKF v0.2</span>
+        <span className="eyebrow">OKF 0.2 and 0.3</span>
         <h3 id="okf-authoring-title">Author identity</h3>
-        <p>Onyx Writer requires an explicit identity before it writes provenance-bearing v0.2 concepts. It never derives one from your login or device.</p>
+        <p>Onyx Writer requires an explicit identity before it writes provenance-bearing OKF concepts. It never derives one from your login or device.</p>
       </div>
       <label className="settings-field">
         <span>Actor</span>

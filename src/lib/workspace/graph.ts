@@ -1,10 +1,10 @@
-import { markdownTitleFallback } from "../okf";
+import { markdownTitleFallback, parseOkfDocument, pathFieldValues, resolvePathField } from "../okf";
 import { flattenTree, isEditableMarkdown, isReservedMarkdown, markdownPaths } from "./tree";
 import type { WorkspaceEntry } from "./types";
 import { indexDocumentLinks } from "./linkIndex";
 
 export type DrawerGraphNodeKind = "root" | "folder" | "document" | "system" | "broken";
-export type DrawerGraphEdgeKind = "contains" | "link" | "broken-link";
+export type DrawerGraphEdgeKind = "contains" | "link" | "broken-link" | "path-field";
 
 export interface DrawerGraphNode {
   id: string;
@@ -23,6 +23,8 @@ export interface DrawerGraphEdge {
   kind: DrawerGraphEdgeKind;
   label: string;
   broken?: boolean;
+  /** For path-field edges: the frontmatter field that carries the path (OKF v0.3 §6.4). */
+  field?: string;
 }
 
 export interface DrawerGraph {
@@ -103,6 +105,26 @@ export function buildDrawerGraph(
         label: link.label || link.href,
         broken,
       });
+    }
+  }
+
+  // OKF v0.3 §6.4: a path field that resolves to a concept in the bundle is a directed graph edge.
+  for (const [fromPath, markdown] of Object.entries(documents)) {
+    if (isReservedMarkdown(fromPath)) continue;
+    const source = nodeForPath(fromPath, "document");
+    if (!nodes.has(source)) continue;
+    let frontmatter;
+    try {
+      frontmatter = parseOkfDocument(fromPath, markdown).frontmatter;
+    } catch {
+      continue;
+    }
+    for (const { field, value } of pathFieldValues(frontmatter)) {
+      const targetPath = resolvePathField(value, fromPath);
+      if (!targetPath || !knownPaths.has(targetPath) || isReservedMarkdown(targetPath)) continue;
+      const target = nodeForPath(targetPath, "document");
+      if (!nodes.has(target)) continue;
+      edges.push({ id: `path-field:${fromPath}->${targetPath}:${field}`, source, target, kind: "path-field", label: field, field });
     }
   }
 

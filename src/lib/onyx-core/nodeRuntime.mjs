@@ -8,7 +8,6 @@ export { AGENT_AUDIT_LOG } from "./changeNavigation.mjs";
 export const INDEX_MANAGED_START = "<!-- onyxwriter:index:start -->";
 export const INDEX_MANAGED_END = "<!-- onyxwriter:index:end -->";
 
-const OKF_VERSION = "0.1";
 export const MANAGED_FRONTMATTER_FIELDS = Object.freeze([
   "resource",
   "tags",
@@ -19,8 +18,22 @@ export const MANAGED_FRONTMATTER_FIELDS = Object.freeze([
   "stale_after",
 ]);
 const MANAGED_FRONTMATTER_FIELD_SET = new Set(MANAGED_FRONTMATTER_FIELDS);
-export const OKF_READ_VERSIONS = Object.freeze(["0.1", "0.2"]);
-export const OKF_AUTHOR_VERSION = "0.2";
+// Node-core source of truth for OKF versions; mirrors src/lib/okf/capabilities.ts (parity-tested).
+export const OKF_READ_VERSIONS = Object.freeze(["0.1", "0.2", "0.3"]);
+export const OKF_AUTHOR_VERSION = "0.3";
+/** Declared versions that receive governed authoring: generated stamp, managed-frontmatter preservation, unset validation. */
+export const OKF_GOVERNED_VERSIONS = Object.freeze(["0.2", "0.3"]);
+
+export function isGovernedOkfVersion(version) {
+  return OKF_GOVERNED_VERSIONS.includes(version);
+}
+
+/** Refuse a provenance-bearing write into a bundle whose declared OKF version cannot be authored. */
+export function assertAuthorableVersion(declaredVersion, relativePath) {
+  if (declaredVersion === "unknown") {
+    throw new OnyxCoreError("version_unsupported", "This bundle declares an OKF version Onyx Writer cannot author; nothing was written.", { path: relativePath });
+  }
+}
 export const OKF_CAPABILITIES = Object.freeze({
   reads: OKF_READ_VERSIONS,
   authors: OKF_AUTHOR_VERSION,
@@ -43,10 +56,6 @@ const IGNORED_NAMES = new Set([
   "vendor",
   AGENT_AUDIT_LOG,
 ]);
-const EXTERNAL_LINK_RE = /^(https?:|mailto:)/i;
-const LINK_RE = /(?<!!)\[([^\]]+)]\(([^)\s]+)([^)]*)\)/g;
-const IMAGE_LINK_RE = /!\[[^\]]*]\([^)]+\)/g;
-const FENCED_BLOCK_RE = /(```|~~~)[\s\S]*?\1/g;
 
 export class OnyxCoreError extends Error {
   constructor(code, message, details = {}) {
@@ -163,8 +172,11 @@ export async function createDocument(root, relativePath, options = {}) {
       type: options.type ?? "note",
       title: options.title ?? markdownTitleFallback(cleanPath),
     });
-    const declaredVersion = await bundleDeclaredVersion(rootPath);
-    if (declaredVersion === "0.2") contents = prepareStandaloneV02Document(cleanPath, contents, { ...options, actor });
+    // A bundle with no root index is about to get one declaring OKF_AUTHOR_VERSION (refreshManagedIndexes below),
+    // so its first document is authored at that version rather than born unstamped.
+    const declaredVersion = (await pathExists(path.join(rootPath, "index.md"))) ? await bundleDeclaredVersion(rootPath) : OKF_AUTHOR_VERSION;
+    assertAuthorableVersion(declaredVersion, cleanPath);
+    if (isGovernedOkfVersion(declaredVersion)) contents = prepareStandaloneV02Document(cleanPath, contents, { ...options, actor });
     await atomicWriteText(absolutePath, contents);
     createdPath = absolutePath;
     await refreshManagedIndexes(rootPath, { actor, caller: "core" });
@@ -195,8 +207,9 @@ export async function updateDocument(root, relativePath, contents, options = {})
       ? ensureConceptDocument(cleanPath, supplied, { type: options.type ?? "note", title: options.title ?? markdownTitleFallback(cleanPath) })
       : replaceStandaloneDocumentBody(current.contents, supplied);
     const declaredVersion = await bundleDeclaredVersion(rootPath);
+    assertAuthorableVersion(declaredVersion, cleanPath);
     let unsetFields = [];
-    if (declaredVersion === "0.2") {
+    if (isGovernedOkfVersion(declaredVersion)) {
       const incomingFrontmatter = suppliedHasFrontmatter ? parseDocument(cleanPath, nextContents).frontmatter : undefined;
       unsetFields = validateUnsetFields(cleanPath, options, incomingFrontmatter);
       if (suppliedHasFrontmatter) nextContents = preserveManagedFrontmatter(cleanPath, current.contents, nextContents, incomingFrontmatter);
@@ -281,12 +294,15 @@ export async function refreshManagedIndexes(root, options = {}) {
 
 async function writeManagedIndexes(rootPath) {
   const tree = await listBundleTree(rootPath, { includeOtherFiles: false });
-  const directories = collectDirectoryPaths(tree);
+  // OKF v0.3 §3.2: dot-prefixed files and directories are not part of the bundle, so Onyx never writes an index
+  // into one (for example .claude). Their validation scope is unchanged.
+  const directories = collectDirectoryPaths(tree).filter((directoryPath) => !isDotPath(directoryPath));
+  const metadata = await conceptIndexMetadata(rootPath, tree);
   for (const directoryPath of directories) {
     const indexPath = indexPathForDirectory(directoryPath);
     const absolutePath = await resolvePath(rootPath, indexPath);
-    const managedBlock = generateDirectoryIndexBlock(tree, directoryPath);
-    const existing = (await pathExists(absolutePath)) ? await fs.readFile(absolutePath, "utf8") : defaultIndexContent(tree, directoryPath);
+    const managedBlock = generateDirectoryIndexBlock(tree, directoryPath, "Documents", metadata);
+    const existing = (await pathExists(absolutePath)) ? await fs.readFile(absolutePath, "utf8") : defaultIndexContent(tree, directoryPath, metadata);
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
     await atomicWriteText(absolutePath, updateManagedIndexContent(existing, managedBlock));
   }
@@ -351,6 +367,21 @@ export async function graphSummary(root) {
         label: link.label || link.href,
         broken: link.broken,
       });
+    }
+  }
+  // OKF v0.3 §6.4: a path field that resolves to a concept in the bundle is a directed graph edge.
+  for (const relativePath of markdownPaths) {
+    if (isReservedMarkdown(relativePath)) continue;
+    let frontmatter;
+    try {
+      frontmatter = parseDocument(relativePath, await readText(rootPath, relativePath)).frontmatter;
+    } catch {
+      continue;
+    }
+    for (const { field, value } of pathFieldValues(frontmatter)) {
+      const targetPath = resolvePathField(value, relativePath);
+      if (!targetPath || !knownPaths.has(targetPath) || isReservedMarkdown(targetPath)) continue;
+      edges.push({ id: `path-field:${relativePath}->${targetPath}:${field}`, source: `document:${relativePath}`, target: `document:${targetPath}`, kind: "path-field", label: field, field });
     }
   }
   for (const edge of edges) {
@@ -474,6 +505,35 @@ function collectDirectoryPaths(tree) {
 function sortEntries(a, b) {
   if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
   return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+}
+
+function isDotPath(relativePath) {
+  return String(relativePath).split("/").some((part) => part.startsWith("."));
+}
+
+/** Frontmatter title and description for each concept, for index entries (OKF v0.3 §8). Unparseable files fall back to the filename. */
+async function conceptIndexMetadata(rootPath, tree) {
+  const metadata = new Map();
+  for (const relativePath of collectMarkdownPaths(tree, { includeSystemFiles: false })) {
+    if (isDotPath(relativePath) || !isEditableMarkdown(relativePath)) continue;
+    try {
+      const { frontmatter } = parseDocument(relativePath, await readText(rootPath, relativePath));
+      metadata.set(relativePath, {
+        title: typeof frontmatter.title === "string" ? frontmatter.title : undefined,
+        description: typeof frontmatter.description === "string" ? frontmatter.description : undefined,
+      });
+    } catch {
+      metadata.set(relativePath, {});
+    }
+  }
+  return metadata;
+}
+
+/** One managed index entry. Mirrors indexEntryLine in src/lib/workspace/indexManager.ts. */
+function indexEntryLine(title, href, description) {
+  const label = String(title).replace(/\s+/g, " ").trim().replace(/([\\[\]])/g, "\\$1");
+  const summary = typeof description === "string" ? description.replace(/\s+/g, " ").trim() : "";
+  return `* [${label}](${href})${summary ? ` - ${summary}` : ""}`;
 }
 
 function shouldIgnore(relativePath) {
@@ -834,13 +894,20 @@ export function validateOkfText(relativePath, raw, knownPaths = new Set()) {
       } else if (!Array.isArray(document.frontmatter.tags) || document.frontmatter.tags.some((tag) => !stringValue(tag))) {
         warnings.push(diagnostic("warning", "frontmatter.tags.shape", "tags should be a YAML list of short strings.", relativePath));
       }
-      validateV02Families(document, errors, warnings);
+      validateV02Families(document, errors, warnings, knownPaths);
     }
     if (document.kind === "index") {
       const isRootIndex = relativePath === "index.md";
       if (document.hasFrontmatter && !isRootIndex) errors.push(diagnostic("error", "index.frontmatter", "Only the bundle-root index.md may declare frontmatter.", relativePath));
       if (isRootIndex && document.hasFrontmatter && document.frontmatter.okf_version && !OKF_READ_VERSIONS.includes(String(document.frontmatter.okf_version))) {
         warnings.push(diagnostic("warning", "index.okf_version.unknown", "Unknown OKF version; attempting best-effort consumption.", relativePath));
+      }
+      if (isRootIndex) {
+        const metadata = document.hasFrontmatter ? document.frontmatter : {};
+        if (!metadata.okf_version) warnings.push(diagnostic("warning", "index.okf_version.recommended", "The bundle-root index.md should declare okf_version (OKF v0.3 §8.1).", relativePath));
+        if (!stringValue(metadata.title) || !stringValue(metadata.description)) {
+          warnings.push(diagnostic("warning", "index.metadata.recommended", "The bundle-root index.md should declare title and description (OKF v0.3 §8.1).", relativePath));
+        }
       }
     }
     if (document.kind === "log" && document.hasFrontmatter) errors.push(diagnostic("error", "log.frontmatter", "log.md files do not support frontmatter.", relativePath));
@@ -853,6 +920,9 @@ export function validateOkfText(relativePath, raw, knownPaths = new Set()) {
     }
     for (const link of indexDocumentLinks(relativePath, document.body, knownPaths)) {
       if (link.broken) warnings.push(diagnostic("warning", "link.broken", `Internal link target is not present: ${link.href}`, relativePath));
+    }
+    for (const wikilink of scanMarkdownLinks(document.body).wikilinks) {
+      warnings.push(diagnostic("warning", "link.wikilink", `[[${wikilink.text}]] is not a link in OKF; write [text](target).`, relativePath));
     }
     return { errors, warnings, notices };
   } catch (error) {
@@ -879,7 +949,7 @@ export function normalizeVerified(value) {
   }));
 }
 
-function validateV02Families(document, errors, warnings) {
+function validateV02Families(document, errors, warnings, knownPaths = new Set()) {
   const value = document.frontmatter;
   if (value.generated === undefined) {
     warnings.push(diagnostic("warning", "frontmatter.generated.recommended", "generated is recommended for v0.2 authoring quality.", document.path));
@@ -917,6 +987,46 @@ function validateV02Families(document, errors, warnings) {
   validateUsageWindow(value.usage_window, "usage_window", document.path, errors);
   if (value.status !== undefined && !["draft", "stable", "deprecated"].includes(value.status)) errors.push(diagnostic("error", "frontmatter.status.shape", "status must be draft, stable, or deprecated.", document.path));
   if (value.stale_after !== undefined && !isIsoDate(value.stale_after)) errors.push(diagnostic("error", "frontmatter.stale_after.shape", "stale_after must use YYYY-MM-DD.", document.path));
+  validateSupersededBy(document, errors, warnings, knownPaths);
+}
+
+// OKF v0.3 §5.4: superseded_by is one path, meaningful only with status: deprecated. Mirrors src/lib/okf/validator.ts.
+function validateSupersededBy(document, errors, warnings, knownPaths) {
+  const value = document.frontmatter;
+  if (!("superseded_by" in value)) return;
+  const supersededBy = value.superseded_by;
+  if (typeof supersededBy !== "string" || !supersededBy.trim()) {
+    errors.push(diagnostic("error", "frontmatter.superseded_by.shape", "superseded_by must be one path to the replacing concept.", document.path));
+    return;
+  }
+  if (value.status !== "deprecated") errors.push(diagnostic("error", "frontmatter.superseded_by.status", "superseded_by is meaningful only with status: deprecated.", document.path));
+  const target = resolvePathField(supersededBy, document.path);
+  if (knownPaths.size > 0 && (!target || !knownPaths.has(target))) {
+    warnings.push(diagnostic("warning", "frontmatter.superseded_by.unresolved", `superseded_by does not resolve to a concept in the bundle: ${supersededBy}`, document.path));
+  }
+}
+
+/** Every path-field value in a concept's frontmatter (OKF v0.3 §6.2). Mirrors pathFieldValues in src/lib/okf/v02.ts. */
+export function pathFieldValues(frontmatter) {
+  const values = [];
+  const add = (field, value) => {
+    if (typeof value === "string" && value.trim()) values.push({ field, value: value.trim() });
+  };
+  add("resource", frontmatter.resource);
+  if (Array.isArray(frontmatter.sources)) {
+    for (const source of frontmatter.sources) if (isPlainMapping(source)) add("sources[].resource", source.resource);
+  }
+  add("superseded_by", frontmatter.superseded_by);
+  add("computation", frontmatter.computation);
+  if (isPlainMapping(frontmatter.executor)) add("executor.resource", frontmatter.executor.resource);
+  if (isPlainMapping(frontmatter.attester)) add("attester.resource", frontmatter.attester.resource);
+  return values;
+}
+
+/** Resolve a path-field value with the link rules (§6); URIs, prose scope descriptors, and out-of-root targets return undefined. */
+export function resolvePathField(value, fromPath) {
+  if (classifyDestination(value) === "external") return undefined;
+  return resolveInternalLink(value, fromPath)?.split("#")[0];
 }
 
 function validateUsageWindow(value, label, diagnosticPath, errors) {
@@ -950,55 +1060,370 @@ function stringValue(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function indexDocumentLinks(fromPath, markdown, knownPaths) {
-  const withoutImages = markdown.replace(IMAGE_LINK_RE, "");
-  return extractMarkdownLinks(withoutImages, fromPath, knownPaths).map((link) => {
-    const classified = classifyLink(link.href);
-    const kind = link.targetPath ? "internal" : classified === "external" ? "external" : classified === "anchor" ? "anchor" : "other";
-    return { fromPath, href: link.href, label: link.label, targetPath: link.targetPath ? stripHash(link.targetPath) : undefined, kind, broken: Boolean(link.broken) };
-  });
+// ── shared link scanner ─────────────────────────────────────────────────────────────────────────────
+// OKF v0.3 §6 link extraction and resolution over the CommonMark body dialect (§4.2).
+// ⚠️ Line-for-line JavaScript mirror of src/lib/okf/links.ts (desktop). Change both together;
+// tests/okf-v03-links.test.ts asserts the two runtimes produce identical link sets.
+const FENCE_OPEN_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+const LIST_MARKER_RE = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const HEADING_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const DEFINITION_RE = /^ {0,3}\[((?:[^\]\\]|\\.)+)\]:[ \t]*(<[^<>\n]*>|\S+)(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*$/;
+const ESCAPABLE_RE = /\\([!-/:-@[-`{-~])/g;
+const URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+export function scanMarkdownLinks(markdown) {
+  const lines = [];
+  let position = 0;
+  for (;;) {
+    const newline = markdown.indexOf("\n", position);
+    const end = newline === -1 ? markdown.length : newline;
+    let text = markdown.slice(position, end);
+    if (text.endsWith("\r")) text = text.slice(0, -1);
+    lines.push({ start: position, end: position + text.length, text });
+    if (newline === -1) break;
+    position = newline + 1;
+  }
+
+  const definitions = new Map();
+  const destinations = [];
+  const blocks = [];
+  let block = null;
+  let fence = null;
+  let previousBlank = true;
+  let previousCode = false;
+  let inList = false;
+  const flush = () => {
+    if (block) blocks.push(block);
+    block = null;
+  };
+
+  for (const line of lines) {
+    const text = line.text;
+    if (fence) {
+      if (closesFence(text, fence)) fence = null;
+      continue;
+    }
+    if (/^\s*$/.test(text)) {
+      flush();
+      previousBlank = true;
+      continue;
+    }
+    const indent = leadingIndent(text);
+    const open = FENCE_OPEN_RE.exec(text);
+    if (open && (indent <= 3 || inList) && !(open[2][0] === "`" && open[3].includes("`"))) {
+      flush();
+      fence = { char: open[2][0], length: open[2].length };
+      previousBlank = false;
+      previousCode = false;
+      continue;
+    }
+    if (indent >= 4 && !inList && !block && (previousBlank || previousCode)) {
+      previousCode = true;
+      previousBlank = false;
+      continue;
+    }
+    previousCode = false;
+    if (LIST_MARKER_RE.test(text)) inList = true;
+    else if (indent === 0 && previousBlank) inList = false;
+    if (!block) {
+      const definition = DEFINITION_RE.exec(text);
+      if (definition && !definition[1].startsWith("^")) {
+        const rawDestination = definition[2];
+        const angle = rawDestination.startsWith("<");
+        const destinationIndex = text.indexOf(rawDestination, text.indexOf("]:") + 2);
+        const start = line.start + destinationIndex + (angle ? 1 : 0);
+        const href = angle ? rawDestination.slice(1, -1) : rawDestination;
+        const key = normalizeLabel(definition[1]);
+        if (key && !definitions.has(key)) definitions.set(key, { href, start, end: start + href.length, angle });
+        destinations.push({ href, start, end: start + href.length, angle, form: "definition" });
+        previousBlank = false;
+        continue;
+      }
+    }
+    if (!block) block = { start: line.start, end: line.end };
+    else block.end = line.end;
+    if (HEADING_RE.test(text)) flush();
+    previousBlank = false;
+  }
+  flush();
+
+  const links = [];
+  const wikilinks = [];
+  for (const { start, end } of blocks) scanInline(markdown.slice(start, end), start, definitions, links, destinations, wikilinks);
+  destinations.sort((left, right) => left.start - right.start);
+  return { links, destinations, wikilinks };
 }
 
-function extractMarkdownLinks(markdown, fromPath, knownPaths) {
-  const protectedRanges = protectedMarkdownRanges(markdown);
-  return [...markdown.matchAll(LINK_RE)].map((match) => {
-    const offset = match.index ?? 0;
-    if (protectedRanges.some(([start, end]) => offset >= start && offset < end)) return null;
-    const href = match[2] ?? "";
-    const targetPath = resolveInternalLink(href, fromPath);
-    const strippedTarget = targetPath ? stripHash(targetPath) : undefined;
-    return {
-      label: match[1] ?? "",
-      href,
-      targetPath,
-      broken: Boolean(strippedTarget && !knownPaths.has(strippedTarget)),
-    };
-  }).filter(Boolean);
+function scanInline(source, base, definitions, links, destinations, wikilinks) {
+  let index = 0;
+  while (index < source.length) {
+    const char = source[index];
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    if (char === "`") {
+      index = skipCodeSpan(source, index);
+      continue;
+    }
+    if (char === "<") {
+      const autolink = /^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>/.exec(source.slice(index));
+      if (autolink) {
+        index += autolink[0].length;
+        continue;
+      }
+    }
+    if (char === "[" && source[index + 1] === "[") {
+      const close = source.indexOf("]]", index + 2);
+      const inner = close === -1 ? "" : source.slice(index + 2, close);
+      if (close !== -1 && inner.trim() && !inner.includes("[") && !inner.includes("\n")) {
+        wikilinks.push({ text: inner, offset: base + index });
+        index = close + 2;
+        continue;
+      }
+    }
+    const image = char === "!" && source[index + 1] === "[";
+    if (char === "[" || image) {
+      const labelStart = image ? index + 1 : index;
+      const parsed = parseLinkAt(source, labelStart, definitions);
+      if (parsed) {
+        if (!image) {
+          links.push({ label: parsed.label, href: parsed.href, form: parsed.form, offset: base + index });
+          if (parsed.form === "inline") {
+            destinations.push({ href: parsed.href, start: base + parsed.destinationStart, end: base + parsed.destinationEnd, angle: parsed.angle, form: "inline" });
+          }
+        }
+        index = parsed.end;
+        continue;
+      }
+      index = labelStart + 1;
+      continue;
+    }
+    index += 1;
+  }
 }
 
-function classifyLink(href) {
-  if (!href) return "other";
-  if (EXTERNAL_LINK_RE.test(href)) return "external";
+function parseLinkAt(source, labelStart, definitions) {
+  const labelEnd = findLabelEnd(source, labelStart);
+  if (labelEnd === -1) return null;
+  const label = source.slice(labelStart + 1, labelEnd);
+  const after = labelEnd + 1;
+  if (source[after] === "(") {
+    const destination = parseInlineDestination(source, after + 1);
+    if (destination) {
+      const href = source.slice(destination.start, destination.end);
+      return { label, href, form: "inline", end: destination.close, destinationStart: destination.start, destinationEnd: destination.end, angle: destination.angle };
+    }
+  }
+  if (label.startsWith("^")) return null;
+  if (source[after] === "[") {
+    const referenceEnd = findLabelEnd(source, after);
+    if (referenceEnd !== -1) {
+      const reference = source.slice(after + 1, referenceEnd);
+      const definition = definitions.get(normalizeLabel(reference || label));
+      if (definition) return { label, href: definition.href, form: "reference", end: referenceEnd + 1, destinationStart: -1, destinationEnd: -1, angle: definition.angle };
+      return null;
+    }
+  }
+  const definition = definitions.get(normalizeLabel(label));
+  if (definition) return { label, href: definition.href, form: "reference", end: labelEnd + 1, destinationStart: -1, destinationEnd: -1, angle: definition.angle };
+  return null;
+}
+
+function findLabelEnd(source, open) {
+  let depth = 0;
+  let index = open;
+  while (index < source.length && index - open < 1000) {
+    const char = source[index];
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    if (char === "`") {
+      index = skipCodeSpan(source, index);
+      continue;
+    }
+    if (char === "[") depth += 1;
+    else if (char === "]") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function parseInlineDestination(source, open) {
+  let index = skipInlineSpace(source, open);
+  let start;
+  let end;
+  let angle = false;
+  if (source[index] === "<") {
+    angle = true;
+    let cursor = index + 1;
+    while (cursor < source.length && source[cursor] !== ">" && source[cursor] !== "\n" && source[cursor] !== "<") {
+      cursor += source[cursor] === "\\" ? 2 : 1;
+    }
+    if (source[cursor] !== ">") return null;
+    start = index + 1;
+    end = cursor;
+    index = cursor + 1;
+  } else {
+    start = index;
+    let depth = 0;
+    while (index < source.length) {
+      const char = source[index];
+      if (char === "\\" && index + 1 < source.length) {
+        index += 2;
+        continue;
+      }
+      if (char <= " ") break;
+      if (char === "(") depth += 1;
+      else if (char === ")") {
+        if (depth === 0) break;
+        depth -= 1;
+      }
+      index += 1;
+    }
+    end = index;
+    if (depth !== 0) return null;
+  }
+  const beforeTitle = index;
+  index = skipInlineSpace(source, index);
+  const opener = source[index];
+  if ((opener === '"' || opener === "'" || opener === "(") && (index > beforeTitle || start === end)) {
+    const closer = opener === "(" ? ")" : opener;
+    let cursor = index + 1;
+    while (cursor < source.length && source[cursor] !== closer) cursor += source[cursor] === "\\" ? 2 : 1;
+    if (source[cursor] !== closer) return null;
+    index = skipInlineSpace(source, cursor + 1);
+  }
+  if (source[index] !== ")") return null;
+  return { start, end, close: index + 1, angle };
+}
+
+function skipInlineSpace(source, index) {
+  let cursor = index;
+  let newlines = 0;
+  while (cursor < source.length && (source[cursor] === " " || source[cursor] === "\t" || source[cursor] === "\n" || source[cursor] === "\r")) {
+    if (source[cursor] === "\n") {
+      newlines += 1;
+      if (newlines > 1) break;
+    }
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function skipCodeSpan(source, open) {
+  let length = 0;
+  while (source[open + length] === "`") length += 1;
+  let cursor = open + length;
+  while (cursor < source.length) {
+    if (source[cursor] === "`") {
+      let run = 0;
+      while (source[cursor + run] === "`") run += 1;
+      if (run === length) return cursor + run;
+      cursor += run;
+    } else cursor += 1;
+  }
+  return open + length;
+}
+
+function closesFence(text, fence) {
+  const match = /^\s*(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return Boolean(match && match[1][0] === fence.char && match[1].length >= fence.length);
+}
+
+function leadingIndent(text) {
+  let width = 0;
+  for (const char of text) {
+    if (char === " ") width += 1;
+    else if (char === "\t") width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+function normalizeLabel(label) {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Desktop-compatible destination kind: bundle-absolute | relative | external | anchor | other. */
+function classifyDestination(href) {
+  if (href.startsWith("//") || URI_SCHEME_RE.test(href)) return "external";
   if (href.startsWith("#")) return "anchor";
-  if (href.startsWith("/") || href.endsWith(".md") || href.includes(".md#") || href.startsWith("../") || href.startsWith("./")) return "internal";
+  if (href.startsWith("/")) return "bundle-absolute";
+  const pathPart = decodeDestinationPath(href);
+  if (href.startsWith("./") || href.startsWith("../") || pathPart.endsWith(".md")) return "relative";
   return "other";
 }
 
+/** Core link kind: internal | external | anchor | other. A target escaping the bundle root is external (§6). */
+function classifyLink(href, fromPath = "") {
+  const kind = classifyDestination(href);
+  if (kind === "bundle-absolute") return "internal";
+  if (kind === "relative") return resolveInternalLink(href, fromPath) === undefined ? "external" : "internal";
+  return kind;
+}
+
+/**
+ * Resolve an in-bundle link to a bundle-relative path (with any #fragment kept). Both in-bundle forms resolve;
+ * percent-encoding and backslash escapes are decoded; a target that escapes the root is external (undefined).
+ * Never throws: one link must not abort a whole-bundle check (v0.3 §6, §11.2).
+ */
 function resolveInternalLink(href, fromPath) {
-  if (classifyLink(href) !== "internal") return undefined;
-  const [rawTarget, hash] = href.split("#");
-  const withoutLeadingSlash = rawTarget.startsWith("/") ? rawTarget.slice(1) : rawTarget;
-  const baseDir = fromPath.split("/").slice(0, -1).join("/");
-  const target = rawTarget.startsWith("/") ? withoutLeadingSlash : normalizeWorkspacePath([baseDir, withoutLeadingSlash].filter(Boolean).join("/"));
-  return hash ? `${target}#${hash}` : target;
+  const kind = classifyDestination(href);
+  if (kind !== "bundle-absolute" && kind !== "relative") return undefined;
+  const hashIndex = href.indexOf("#");
+  const hash = hashIndex === -1 ? "" : href.slice(hashIndex);
+  const pathPart = decodeDestinationPath(href);
+  const stack = kind === "bundle-absolute" ? [] : stripHash(fromPath).split("/").slice(0, -1);
+  for (const part of pathPart.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!stack.length) return undefined;
+      stack.pop();
+    } else stack.push(part);
+  }
+  return `${stack.join("/")}${hash}`;
 }
 
-function protectedMarkdownRanges(markdown) {
-  return [...rangesFor(markdown, FENCED_BLOCK_RE), ...rangesFor(markdown, IMAGE_LINK_RE)];
+function encodeLinkPath(value) {
+  return value.replace(/[%\s()<>]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
 }
 
-function rangesFor(markdown, regex) {
-  return [...markdown.matchAll(regex)].map((match) => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+function decodeDestinationPath(href) {
+  const withoutFragment = href.split("#")[0]?.split("?")[0] ?? "";
+  return withoutFragment
+    .replace(ESCAPABLE_RE, "$1")
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+}
+// ── end shared link scanner ─────────────────────────────────────────────────────────────────────────
+
+export function indexDocumentLinks(fromPath, markdown, knownPaths) {
+  return scanMarkdownLinks(markdown).links.map(({ label, href }) => {
+    const targetPath = resolveInternalLink(href, fromPath);
+    const strippedTarget = targetPath ? stripHash(targetPath) : undefined;
+    const classified = classifyLink(href, fromPath);
+    const kind = targetPath ? "internal" : classified === "internal" ? "other" : classified;
+    return {
+      fromPath,
+      href,
+      label,
+      targetPath: targetPath ? strippedTarget : undefined,
+      kind,
+      broken: Boolean(strippedTarget && !knownPaths.has(strippedTarget)),
+    };
+  });
 }
 
 function stripHash(value) {
@@ -1037,18 +1462,28 @@ async function repairLinksForMoves(rootPath, movedPaths) {
   }
 }
 
+// Mirrors repairMovedLinksFrom in src/lib/workspace/linkRepair.ts: rewrites only scanner-found destinations
+// (inline targets and reference definitions, never code) and preserves each link's form.
 function repairMovedLinks(markdown, fromPath, movedPaths) {
-  const protectedRanges = protectedMarkdownRanges(markdown);
-  return markdown.replace(LINK_RE, (full, label, href, suffix, offset) => {
-    if (protectedRanges.some(([start, end]) => offset >= start && offset < end)) return full;
-    if (classifyLink(href) !== "internal") return full;
+  const edits = [];
+  for (const destination of scanMarkdownLinks(markdown).destinations) {
+    const { href } = destination;
+    const kind = classifyDestination(href);
+    if (kind !== "relative" && kind !== "bundle-absolute") continue;
     const resolved = resolveInternalLink(href, fromPath)?.split("#")[0];
     const move = movedPaths.find((candidate) => resolved === candidate.from);
-    if (!move) return full;
-    const hash = href.includes("#") ? `#${href.split("#").slice(1).join("#")}` : "";
-    const nextHref = href.startsWith("/") ? `/${move.to}` : relativePathBetween(fromPath, move.to);
-    return `[${label}](${nextHref}${hash}${suffix})`;
-  });
+    if (!move) continue;
+    const hashIndex = href.indexOf("#");
+    const hash = hashIndex === -1 ? "" : href.slice(hashIndex);
+    const nextPath = kind === "bundle-absolute" ? `/${move.to}` : relativePathBetween(fromPath, move.to);
+    const nextHref = `${destination.angle ? nextPath : encodeLinkPath(nextPath)}${hash}`;
+    if (nextHref !== href) edits.push({ start: destination.start, end: destination.end, text: nextHref });
+  }
+  let repaired = markdown;
+  for (const edit of edits.sort((left, right) => right.start - left.start)) {
+    repaired = `${repaired.slice(0, edit.start)}${edit.text}${repaired.slice(edit.end)}`;
+  }
+  return repaired;
 }
 
 function relativePathBetween(fromFile, toFile) {
@@ -1062,17 +1497,21 @@ function relativePathBetween(fromFile, toFile) {
   return [...prefix, ...toParts].join("/") || toFile.split("/").pop() || toFile;
 }
 
-function generateDirectoryIndexBlock(tree, directoryPath = "", heading = "Documents") {
+function generateDirectoryIndexBlock(tree, directoryPath = "", heading = "Documents", metadata = new Map()) {
   const directory = findDirectory(tree, directoryPath);
-  const children = (directory?.children ?? []).filter((child) => !shouldIgnore(child.path));
+  const children = (directory?.children ?? []).filter((child) => !shouldIgnore(child.path) && !isDotPath(child.path));
   const folders = children
     .filter((child) => child.kind === "folder")
     .sort(sortEntries)
-    .map((folder) => `- [${folder.name}](${relativeIndexHref(directoryPath, `${folder.path}/index.md`)})`);
+    .map((folder) => indexEntryLine(folder.name, encodeLinkPath(relativeIndexHref(directoryPath, `${folder.path}/index.md`))));
   const files = children
     .filter((child) => child.kind === "file" && isEditableMarkdown(child.path))
     .sort(sortEntries)
-    .map((file) => `- [${markdownTitleFallback(file.path)}](${relativeIndexHref(directoryPath, file.path)})`);
+    .map((file) => {
+      const entry = metadata.get(file.path) ?? {};
+      const title = typeof entry.title === "string" && entry.title.trim() ? entry.title : markdownTitleFallback(file.path);
+      return indexEntryLine(title, encodeLinkPath(relativeIndexHref(directoryPath, file.path)), entry.description);
+    });
   const lines = [...folders, ...files];
   return [INDEX_MANAGED_START, `## ${heading}`, "", ...(lines.length ? lines : ["- No concept documents yet."]), INDEX_MANAGED_END].join("\n");
 }
@@ -1089,11 +1528,11 @@ function updateManagedIndexContent(existing, managedBlock) {
   return [normalized || "# Index", managedBlock].filter(Boolean).join("\n\n") + "\n";
 }
 
-function defaultIndexContent(tree, directoryPath = "") {
+function defaultIndexContent(tree, directoryPath = "", metadata = new Map()) {
   const normalized = directoryPath ? normalizeWorkspacePath(directoryPath) : "";
   const title = normalized ? markdownTitleFallback(normalized) : "Index";
-  const frontmatter = normalized ? "" : `---\nokf_version: "${OKF_VERSION}"\n---\n\n`;
-  return `${frontmatter}# ${title}\n\n${generateDirectoryIndexBlock(tree, normalized)}\n`;
+  const frontmatter = normalized ? "" : `---\nokf_version: "${OKF_AUTHOR_VERSION}"\n---\n\n`;
+  return `${frontmatter}# ${title}\n\n${generateDirectoryIndexBlock(tree, normalized, "Documents", metadata)}\n`;
 }
 
 function indexPathForDirectory(directoryPath = "") {

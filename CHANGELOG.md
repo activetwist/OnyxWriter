@@ -2,6 +2,10 @@
 
 All notable user-visible changes to Onyx Writer are recorded here. New release work must add a concise entry before publication.
 
+## 0.1.22
+
+- Read and author OKF v0.3 (declared 0.2 bundles keep their declaration and governed authoring); refuse provenance-less concept writes into unknown versions; parse links per OKF v0.3 §6 and CommonMark (no `../` abort, percent-encoding, reference links, code excluded, wikilink warning); add path-field graph edges and strict `superseded_by` checks; write `* [title](target) - description` index entries and never index dot directories; exit nonzero when `validate` or `links check` fails; add a recoverable 0.2-to-0.3 `onyx migrate` step.
+
 ## 0.1.21
 
 - Record validated actor identity separately from caller transport for every governed mutation, require durable success/failure audit records, and leave historical unattributed rows unchanged.

@@ -7,15 +7,22 @@ export interface OkfMigrationPlan {
   dryRun: true;
   planHash: string;
   rootPath: string;
-  fromVersion: "0.1";
-  toVersion: "0.2";
+  fromVersion: "0.1" | "0.2";
+  toVersion: "0.2" | "0.3";
   timestampMode: TimestampMigrationMode;
   actor: string | null;
   plannedAt: string;
   defaultRecoveryDirectory: string;
   summary: Record<string, number>;
   changes: Array<{ path: string; reasons: string[] }>;
-  ambiguousCitations: Array<{ path: string; citation: string }>;
+  ambiguousCitations?: Array<{ path: string; citation: string }>;
+  reportOnly?: {
+    rootMetadataMissing: string[];
+    deprecatedWithoutSupersededBy: string[];
+    listSupersededBy: string[];
+    dateTimesWithoutOffset: Array<{ path: string; field: string }>;
+    trustTierLoss: string[];
+  };
 }
 
 export async function planDesktopOkfMigration(

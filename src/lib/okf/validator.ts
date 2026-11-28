@@ -1,7 +1,8 @@
 import { OkfParseError, parseOkfDocument } from "./frontmatter";
-import { extractMarkdownLinks } from "./links";
+import { extractMarkdownLinks, findWikilinks } from "./links";
 import type { OkfDiagnostic, OkfDocument, ValidationResult } from "./types";
-import { isActor, isIsoDate, isIsoDateTime, isPlainMapping, normalizeVerified, OKF_V02_STATUS_VALUES } from "./v02";
+import { OKF_READ_VERSIONS } from "./capabilities";
+import { isActor, isIsoDate, isIsoDateTime, isPlainMapping, normalizeVerified, OKF_V02_STATUS_VALUES, resolvePathField } from "./v02";
 
 export function validateOkfText(path: string, raw: string, knownPaths: Set<string> = new Set()): ValidationResult {
   try {
@@ -34,7 +35,7 @@ export function validateOkfDocument(document: OkfDocument, knownPaths: Set<strin
     } else if (!Array.isArray(document.frontmatter.tags) || document.frontmatter.tags.some((tag) => !stringValue(tag))) {
       warnings.push({ severity: "warning", code: "frontmatter.tags.shape", message: "tags should be a YAML list of short strings.", path: document.path });
     }
-    validateV02Families(document, errors, warnings);
+    validateV02Families(document, errors, warnings, knownPaths);
   }
 
   if (document.kind === "index") {
@@ -42,8 +43,17 @@ export function validateOkfDocument(document: OkfDocument, knownPaths: Set<strin
     if (document.hasFrontmatter && !isRootIndex) {
       errors.push({ severity: "error", code: "index.frontmatter", message: "Only the bundle-root index.md may declare frontmatter.", path: document.path });
     }
-    if (isRootIndex && document.hasFrontmatter && document.frontmatter.okf_version && !["0.1", "0.2"].includes(String(document.frontmatter.okf_version))) {
+    if (isRootIndex && document.hasFrontmatter && document.frontmatter.okf_version && !(OKF_READ_VERSIONS as readonly string[]).includes(String(document.frontmatter.okf_version))) {
       warnings.push({ severity: "warning", code: "index.okf_version.unknown", message: "Unknown OKF version; attempting best-effort consumption.", path: document.path });
+    }
+    if (isRootIndex) {
+      const metadata = document.hasFrontmatter ? document.frontmatter : {};
+      if (!metadata.okf_version) {
+        warnings.push({ severity: "warning", code: "index.okf_version.recommended", message: "The bundle-root index.md should declare okf_version (OKF v0.3 §8.1).", path: document.path });
+      }
+      if (!stringValue(metadata.title) || !stringValue(metadata.description)) {
+        warnings.push({ severity: "warning", code: "index.metadata.recommended", message: "The bundle-root index.md should declare title and description (OKF v0.3 §8.1).", path: document.path });
+      }
     }
   }
 
@@ -64,11 +74,14 @@ export function validateOkfDocument(document: OkfDocument, knownPaths: Set<strin
       warnings.push({ severity: "warning", code: "link.broken", message: `Internal link target is not present: ${link.href}`, path: document.path });
     }
   }
+  for (const wikilink of findWikilinks(document.body)) {
+    warnings.push({ severity: "warning", code: "link.wikilink", message: `[[${wikilink.text}]] is not a link in OKF; write [text](target).`, path: document.path });
+  }
 
   return result(errors, warnings);
 }
 
-function validateV02Families(document: OkfDocument, errors: OkfDiagnostic[], warnings: OkfDiagnostic[]): void {
+function validateV02Families(document: OkfDocument, errors: OkfDiagnostic[], warnings: OkfDiagnostic[], knownPaths: Set<string>): void {
   const value = document.frontmatter;
   if (value.generated === undefined) {
     warnings.push({ severity: "warning", code: "frontmatter.generated.recommended", message: "generated is recommended for v0.2 authoring quality.", path: document.path });
@@ -119,6 +132,25 @@ function validateV02Families(document: OkfDocument, errors: OkfDiagnostic[], war
   }
   if (value.stale_after !== undefined && !isIsoDate(value.stale_after)) {
     errors.push({ severity: "error", code: "frontmatter.stale_after.shape", message: "stale_after must use YYYY-MM-DD.", path: document.path });
+  }
+  validateSupersededBy(document, errors, warnings, knownPaths);
+}
+
+// OKF v0.3 §5.4: superseded_by is one path, meaningful only with status: deprecated.
+function validateSupersededBy(document: OkfDocument, errors: OkfDiagnostic[], warnings: OkfDiagnostic[], knownPaths: Set<string>): void {
+  const value = document.frontmatter;
+  if (!("superseded_by" in value)) return;
+  const supersededBy = value.superseded_by;
+  if (typeof supersededBy !== "string" || !supersededBy.trim()) {
+    errors.push({ severity: "error", code: "frontmatter.superseded_by.shape", message: "superseded_by must be one path to the replacing concept.", path: document.path });
+    return;
+  }
+  if (value.status !== "deprecated") {
+    errors.push({ severity: "error", code: "frontmatter.superseded_by.status", message: "superseded_by is meaningful only with status: deprecated.", path: document.path });
+  }
+  const target = resolvePathField(supersededBy, document.path);
+  if (knownPaths.size > 0 && (!target || !knownPaths.has(target))) {
+    warnings.push({ severity: "warning", code: "frontmatter.superseded_by.unresolved", message: `superseded_by does not resolve to a concept in the bundle: ${supersededBy}`, path: document.path });
   }
 }
 

@@ -17,6 +17,7 @@ describe("OKF v0.2", () => {
   it("distinguishes declared 0.1, declared 0.2, undeclared, and unknown bundles", () => {
     expect(declaredOkfVersion('---\nokf_version: "0.1"\n---\n')).toBe("0.1");
     expect(declaredOkfVersion(fixture("index.md"))).toBe("0.2");
+    expect(declaredOkfVersion('---\nokf_version: "0.3"\n---\n')).toBe("0.3");
     expect(declaredOkfVersion("# Index\n")).toBe("undeclared");
     expect(declaredOkfVersion('---\nokf_version: "9"\n---\n')).toBe("unknown");
   });
