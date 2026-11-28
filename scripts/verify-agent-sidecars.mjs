@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -74,12 +74,42 @@ function verifyRuntime(target) {
       throw new Error("Compiled CLI change query did not return an empty cursor-bearing feed.");
     }
 
+    const actor = "process:sidecar-verifier";
+    const created = spawnSync(cli, ["doc", "create", "--root", fixture, "--path", "probe.md", "--title", "Probe", "--actor", actor, "--json"], {
+      cwd: "/tmp", env: sanitizedEnv, encoding: "utf8", timeout: 30_000,
+    });
+    assertSuccess(created, "onyx doc create actor audit probe");
+    const refused = spawnSync(cli, ["doc", "create", "--root", fixture, "--path", "probe.md", "--title", "Collision", "--actor", actor, "--json"], {
+      cwd: "/tmp", env: sanitizedEnv, encoding: "utf8", timeout: 30_000,
+    });
+    if (refused.status === 0) throw new Error("Compiled CLI collision probe unexpectedly succeeded.");
+    if (JSON.parse(refused.stderr).code !== "exists") throw new Error("Compiled CLI collision probe did not return exists.");
+    const auditRecords = readFileSync(join(fixture, ".onyx-agent-audit.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    if (auditRecords.length !== 3) throw new Error(`Expected three audit records; received ${auditRecords.length}.`);
+    if (auditRecords.some((record) => record.actor !== actor)) throw new Error("Compiled CLI audit records lost actor identity.");
+    if (auditRecords.at(-1)?.result !== "error" || auditRecords.at(-1)?.code !== "exists" || !auditRecords.at(-1)?.reason) {
+      throw new Error("Compiled CLI refusal did not persist a typed sanitized audit record.");
+    }
+    const completed = spawnSync(cli, ["changes", "--root", fixture, "--since", changePayload.nextCursor, "--json"], {
+      cwd: "/tmp", env: sanitizedEnv, encoding: "utf8", timeout: 30_000,
+    });
+    assertSuccess(completed, "onyx changes actor audit probe");
+    const completedPayload = JSON.parse(completed.stdout);
+    if (completedPayload.counts?.total !== 2 || completedPayload.changes.some((change) => change.result === "error")) {
+      throw new Error("Compiled CLI change feed treated a refusal as a completed change.");
+    }
+    const drained = spawnSync(cli, ["changes", "--root", fixture, "--since", completedPayload.nextCursor, "--json"], {
+      cwd: "/tmp", env: sanitizedEnv, encoding: "utf8", timeout: 30_000,
+    });
+    assertSuccess(drained, "onyx changes refusal cursor continuation");
+    if (JSON.parse(drained.stdout).counts?.total !== 0) throw new Error("Compiled CLI cursor did not advance across the refusal record.");
+
     const requests = [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.bundle.info", arguments: {} } },
-      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.changes", arguments: { since: changePayload.nextCursor } } },
-      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.impact", arguments: { since: changePayload.nextCursor } } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.changes", arguments: { since: completedPayload.nextCursor } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.impact", arguments: { since: completedPayload.nextCursor } } },
     ];
     const response = spawnSync(mcp, ["--root", fixture], {
       cwd: "/tmp",
@@ -96,8 +126,8 @@ function verifyRuntime(target) {
     if (!messages[2]?.result?.content?.[0]?.text) throw new Error("MCP read-only tool call returned no text content.");
     const mcpChanges = JSON.parse(messages[3]?.result?.content?.[0]?.text ?? "{}");
     const mcpImpact = JSON.parse(messages[4]?.result?.content?.[0]?.text ?? "{}");
-    if (mcpChanges.counts?.total !== 0 || mcpChanges.nextCursor !== changePayload.nextCursor) throw new Error("MCP cursor continuation did not preserve the empty change feed.");
-    if (mcpImpact.counts?.total !== 0 || mcpImpact.nextCursor !== changePayload.nextCursor || mcpImpact.impactMode !== "current-graph") {
+    if (mcpChanges.counts?.total !== 0 || mcpChanges.nextCursor !== completedPayload.nextCursor) throw new Error("MCP cursor continuation did not preserve the empty change feed.");
+    if (mcpImpact.counts?.total !== 0 || mcpImpact.nextCursor !== completedPayload.nextCursor || mcpImpact.impactMode !== "current-graph") {
       throw new Error("MCP impact cursor continuation did not preserve the empty current-graph feed.");
     }
   } finally {

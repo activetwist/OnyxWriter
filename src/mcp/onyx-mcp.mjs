@@ -44,7 +44,7 @@ const tools = [
     usageWindow: usageWindowSchema(),
     status: { type: "string", enum: ["draft", "stable", "deprecated"] },
     staleAfter: stringSchema("Absolute YYYY-MM-DD freshness horizon."),
-  }, ["path"]),
+  }, ["path", "actor"]),
   tool("onyx.document.update", "Update a governed OKF Markdown document.", {
     path: stringSchema("Bundle-relative Markdown path."),
     contents: stringSchema("Markdown contents."),
@@ -65,18 +65,28 @@ const tools = [
       uniqueItems: true,
       description: "Managed frontmatter fields to clear. generated is always refreshed and cannot be cleared.",
     },
-  }, ["path", "contents"]),
+  }, ["path", "contents", "actor"]),
   tool("onyx.document.move", "Move a bundle path and repair links/indexes.", {
     from: stringSchema("Current bundle-relative path."),
     to: stringSchema("Target bundle-relative path."),
-  }, ["from", "to"]),
+    actor: stringSchema("Explicit acting identity."),
+  }, ["from", "to", "actor"]),
   tool("onyx.document.rename", "Rename a bundle path and repair links/indexes.", {
     path: stringSchema("Current bundle-relative path."),
     name: stringSchema("New file or folder name."),
-  }, ["path", "name"]),
-  tool("onyx.document.delete", "Delete a bundle path and refresh indexes.", { path: stringSchema("Bundle-relative path.") }, ["path"]),
-  tool("onyx.asset.import", "Import an image asset into assets/images.", { sourcePath: stringSchema("Absolute source image path.") }, ["sourcePath"]),
-  tool("onyx.index.refresh", "Refresh deterministic managed index blocks.", {}),
+    actor: stringSchema("Explicit acting identity."),
+  }, ["path", "name", "actor"]),
+  tool("onyx.document.delete", "Delete a bundle path and refresh indexes.", {
+    path: stringSchema("Bundle-relative path."),
+    actor: stringSchema("Explicit acting identity."),
+  }, ["path", "actor"]),
+  tool("onyx.asset.import", "Import an image asset into assets/images.", {
+    sourcePath: stringSchema("Absolute source image path."),
+    actor: stringSchema("Explicit acting identity."),
+  }, ["sourcePath", "actor"]),
+  tool("onyx.index.refresh", "Refresh deterministic managed index blocks.", {
+    actor: stringSchema("Explicit acting identity."),
+  }, ["actor"]),
   tool("onyx.links.check", "Return internal/external/broken link summary.", {}),
   tool("onyx.graph.export", "Return graph nodes and edges.", {}),
   tool("onyx.changes", "Return ordered recorded bundle changes after an ISO datetime or opaque caller-owned cursor.", {
@@ -136,11 +146,11 @@ async function callTool(name, args) {
     : name === "onyx.document.read" ? await readDocument(root, args.path)
     : name === "onyx.document.create" ? await createDocument(root, args.path, { type: args.type, title: args.title, contents: args.contents, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, caller: "mcp" })
     : name === "onyx.document.update" ? await updateDocument(root, args.path, args.contents, { expectedHash: args.expectedHash, expectedMtimeMs: args.expectedMtimeMs, actor: args.actor, resource: args.resource, tags: args.tags, generated: args.generated, verified: args.verified, sources: args.sources, usageWindow: args.usageWindow, status: args.status, staleAfter: args.staleAfter, unsetFields: args.unset, caller: "mcp" })
-    : name === "onyx.document.move" ? await movePath(root, args.from, args.to, { caller: "mcp" })
-    : name === "onyx.document.rename" ? await renamePath(root, args.path, args.name, { caller: "mcp" })
-    : name === "onyx.document.delete" ? await deletePath(root, args.path, { caller: "mcp" })
-    : name === "onyx.asset.import" ? await importAsset(root, args.sourcePath, { caller: "mcp" })
-    : name === "onyx.index.refresh" ? await refreshManagedIndexes(root, { caller: "mcp" })
+    : name === "onyx.document.move" ? await movePath(root, args.from, args.to, { actor: args.actor, caller: "mcp" })
+    : name === "onyx.document.rename" ? await renamePath(root, args.path, args.name, { actor: args.actor, caller: "mcp" })
+    : name === "onyx.document.delete" ? await deletePath(root, args.path, { actor: args.actor, caller: "mcp" })
+    : name === "onyx.asset.import" ? await importAsset(root, args.sourcePath, { actor: args.actor, caller: "mcp" })
+    : name === "onyx.index.refresh" ? await refreshManagedIndexes(root, { actor: args.actor, caller: "mcp" })
     : name === "onyx.links.check" ? await checkLinks(root)
     : name === "onyx.graph.export" ? await graphSummary(root)
     : name === "onyx.changes" ? await changesSince(root, args.since)

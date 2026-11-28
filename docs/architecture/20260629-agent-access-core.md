@@ -19,7 +19,7 @@ Both surfaces must route through the same bundle rules. They are not raw filesys
 | Link repair | Markdown links are repaired after governed move/rename operations |
 | Assets | Image assets are constrained to supported image extensions and bundle-local paths |
 | Write preconditions | CLI/MCP document updates accept hash/mtime preconditions and return conflicts instead of silent overwrites |
-| Audit | CLI/MCP writes append metadata-only records to `.onyx-agent-audit.jsonl` |
+| Audit | Governed mutations require validated actor identity and durable success/failure records in `.onyx-agent-audit.jsonl`; caller remains the transport |
 | Change navigation | `src/lib/onyx-core/changeNavigation.mjs` owns audit cursors, maintenance classification, current-graph impact joins, and the single relation-name mapping |
 
 ## Runtime Shape
@@ -52,11 +52,26 @@ flowchart LR
 
 `changesSince` reads complete JSONL records directly; it never reconstructs mutations from current documents. Its cursor binds an exact complete-record byte position to the real bundle root and the audit prefix at that position. This avoids timestamp collisions, detects replacement or truncation, and leaves an incomplete trailing append for the next drain.
 
+```mermaid
+flowchart LR
+  Request[Mutating request] --> Actor{Actor valid?}
+  Actor -->|no| Reject[Typed actor error; no provenance invented]
+  Actor -->|yes| Preflight{Audit appendable?}
+  Preflight -->|no| Stop[audit_failed before mutation]
+  Preflight -->|yes| Operation[Governed operation]
+  Operation -->|success| Success[Required ok record: caller + actor]
+  Operation -->|refused or failed| Failure[Required error record: caller + actor + code + sanitized reason]
+  Success --> Response[Return success]
+  Failure --> Error[Return original typed error]
+```
+
 `impactSince` joins those recorded paths to the graph as it exists when queried. Moves consider both origin and target, folder changes match path-segment descendants, and surviving references to deleted paths arrive through broken-link edges. The result is deliberately not a historical graph reconstruction.
 
 The immutable relation mapping in `changeNavigation.mjs` is the sole translation from graph edge kinds to agent-facing relation names. Current `link` and `broken-link` edges map to `references`; structural `contains` edges are not document dependencies. Future PROD-8 relations extend this mapping rather than rewriting the join.
 
-Audit `caller` is exposed as the recorded actor surface with `actorSource: audit.caller`. It is not an inferred OKF author identity. Completeness means every complete record present in the agent audit; desktop/manual writes and unrecorded secondary rewrites remain outside that authority.
+For records written by 0.1.21 and later, `caller` identifies transport (`cli`, `mcp`, `core`, or `operator`) and `actor` identifies the validated acting identity. Change navigation exposes that identity with `actorSource: audit.actor`. Pre-0.1.21 records have no recoverable actor; they remain byte-for-byte unchanged and normalize to `actor: null` with `actorSource: legacy-unavailable`. Caller is never copied into actor.
+
+Failure rows use `result: error`, a stable typed `code`, and a deterministic sanitized `reason`; document contents and raw exception text are excluded. They remain part of the append-only byte stream so cursors advance over them, but `changes` and its counts include only successful mutations. A required audit preflight failure stops before mutation. If an append fails after a mutation despite preflight, the operation returns `audit_failed`, never false success, and reports whether the mutation was rolled back or may have completed.
 
 ## Drift Risks
 

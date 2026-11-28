@@ -6,7 +6,7 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.20` is the current local development line. It adds replayable change/impact navigation to the v0.1.19 OKF v0.2 authoring, migration, actor-error, and lossless managed-frontmatter source. Public `v0.1.19` remains source-only, and `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. The local 0.1.20 build is ad-hoc signed and is not a public updater artifact. Keep backups of important bundles and treat every line as early software.
+Onyx Writer `0.1.21` is the current local development line. It makes the audit chain of custody actor-accurate and failure-aware on top of the 0.1.20 replayable change/impact surface. Public `v0.1.19` remains source-only, and `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. The local 0.1.21 build is ad-hoc signed and is not a public updater artifact. Keep backups of important bundles and treat every line as early software.
 
 OKF capability matrix:
 
@@ -36,7 +36,7 @@ OKF capability matrix:
 
 The `v0.1.19` prerelease is source-only. Its manually attached release assets are a deterministic source archive and `SHA256SUMS`; generated source links may also appear in the GitHub interface. Do not treat locally built, ad-hoc-signed applications as release assets or updater candidates.
 
-To build the public `0.1.19` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md). The unpushed 0.1.20 development line uses the same process from its exact contracted commit.
+To build the public `0.1.19` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md). The unpushed 0.1.21 development line uses the same process from its exact contracted commit.
 
 The `v0.1.15-alpha` GitHub release includes:
 
@@ -136,7 +136,7 @@ For agentic IDE workflows, Onyx Writer can also be used as a private document ob
 
 The `onyx` CLI and `onyx-mcp` stdio sidecar expose governed local bundle operations for agents and scripts. See [docs/guides/onyx-cli.md](docs/guides/onyx-cli.md) and [docs/guides/onyx-mcp.md](docs/guides/onyx-mcp.md).
 
-For session-driven coordination, `onyx changes --since <ISO|cursor>` replays complete audit records in append order and `onyx impact --since <ISO|cursor>` adds documents that currently point at the changed paths. Each consumer retains its own opaque cursor; there is no watch process or push channel. `index.refresh` is marked as maintenance, and the returned actor is explicitly the recorded audit caller surface rather than inferred OKF authorship. CLI `--json` and MCP return the same shared-core objects.
+For session-driven coordination, `onyx changes --since <ISO|cursor>` replays successful audit records in append order and `onyx impact --since <ISO|cursor>` adds documents that currently point at the changed paths. Each consumer retains its own opaque cursor; there is no watch process or push channel. `index.refresh` is marked as maintenance. New records return the validated audit actor separately from caller transport; legacy records return `actor: null` with `actorSource: legacy-unavailable`. Failure rows advance the exact cursor but are not counted as completed changes. CLI `--json` and MCP return the same shared-core objects.
 
 Use **Settings → OKF Authoring** to save an explicit actor identity before writing a v0.2 concept. Use **Settings → OKF Migration** only when intentionally upgrading a standard directory bundle that declares 0.1. Migration never runs from open, save, create, update, index refresh, protection, or MCP.
 
@@ -175,7 +175,7 @@ This product repository intentionally excludes local planning/runtime material s
 - Complex Markdown should be reviewed or edited in Raw mode when the validation/confidence rail says so.
 - macOS builds are unsigned and not notarized.
 - Linux AppImage packaging is not available yet.
-- Local 0.1.20 is not published; `v0.1.19` remains the public source-only line and `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
+- Local 0.1.21 is not published; `v0.1.19` remains the public source-only line and `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
 - Existing Windows x64 and Windows ARM64 packages should still be treated as alpha packages.
 - Protected bundle storage is still experimental; keep recoverable backups while the alpha line matures.
 - There is no cloud sync, account system, collaboration, or hosted storage.

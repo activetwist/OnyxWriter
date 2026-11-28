@@ -2,6 +2,10 @@
 
 All notable user-visible changes to Onyx Writer are recorded here. New release work must add a concise entry before publication.
 
+## 0.1.21
+
+- Record validated actor identity separately from caller transport for every governed mutation, require durable success/failure audit records, and leave historical unattributed rows unchanged.
+
 ## 0.1.20
 
 - Add replayable audit-backed `changes` queries and current inbound-link `impact` queries through identical CLI/MCP surfaces, with caller-owned exact cursors, maintenance classification, and a centralized relation mapping.

@@ -29,7 +29,7 @@ export interface ReadDocumentResult {
 }
 
 export interface UpdateDocumentOptions extends Record<string, unknown> {
-  actor?: string;
+  actor: string;
   caller?: string;
   expectedHash?: string;
   expectedMtimeMs?: number;
@@ -55,8 +55,8 @@ export interface DocumentMutationResult {
 export interface RecordedChange {
   timestamp: string;
   caller: string;
-  actor: string;
-  actorSource: "audit.caller";
+  actor: string | null;
+  actorSource: "audit.actor" | "legacy-unavailable";
   operation: string;
   path: string;
   targetPath?: string;

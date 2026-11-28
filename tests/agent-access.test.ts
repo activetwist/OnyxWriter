@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error The governed Node runtime is intentionally .mjs so CLI/MCP can run without a TypeScript loader.
-import { bundleInfo, checkLinks, createDocument, deletePath, movePath, OnyxCoreError, readDocument, refreshManagedIndexes, updateDocument, validateBundle } from "../src/lib/onyx-core/nodeRuntime.mjs";
+import { bundleInfo, checkLinks, createDocument, deletePath, importAsset, movePath, OnyxCoreError, readDocument, refreshManagedIndexes, renamePath, updateDocument, validateBundle } from "../src/lib/onyx-core/nodeRuntime.mjs";
 // @ts-expect-error Version metadata is shared by the source and compiled agent entrypoints.
 import { ONYX_VERSION } from "../src/lib/onyx-core/version.mjs";
 
@@ -17,11 +17,12 @@ afterEach(async () => {
 describe("governed Onyx agent access", () => {
   it("creates, validates, updates, moves, repairs links, and refreshes indexes", async () => {
     const root = await tempBundle();
-    await createDocument(root, "alpha.md", { title: "Alpha", type: "note", caller: "test" });
+    await createDocument(root, "alpha.md", { title: "Alpha", type: "note", actor: "process:test", caller: "test" });
     await createDocument(root, "beta.md", {
       title: "Beta",
       type: "note",
       contents: "---\ntype: note\ntitle: Beta\n---\n\n# Beta\n\nSee [Alpha](alpha.md).\n",
+      actor: "process:test",
       caller: "test",
     });
 
@@ -29,19 +30,19 @@ describe("governed Onyx agent access", () => {
     expect(validation.ok).toBe(true);
 
     const alpha = await readDocument(root, "alpha.md");
-    await expect(updateDocument(root, "alpha.md", "# Broken stale write\n", { expectedHash: "bad", caller: "test" })).rejects.toMatchObject({
+    await expect(updateDocument(root, "alpha.md", "# Broken stale write\n", { actor: "process:test", expectedHash: "bad", caller: "test" })).rejects.toMatchObject({
       code: "conflict",
     } satisfies Partial<OnyxCoreError>);
-    await updateDocument(root, "alpha.md", "# Alpha\n\nUpdated.\n", { expectedHash: alpha.hash, caller: "test" });
+    await updateDocument(root, "alpha.md", "# Alpha\n\nUpdated.\n", { actor: "process:test", expectedHash: alpha.hash, caller: "test" });
 
-    await movePath(root, "alpha.md", "notes/alpha.md", { caller: "test" });
+    await movePath(root, "alpha.md", "notes/alpha.md", { actor: "process:test", caller: "test" });
 
     const beta = await readFile(path.join(root, "beta.md"), "utf8");
     expect(beta).toContain("[Alpha](notes/alpha.md)");
     const links = await checkLinks(root);
     expect(links.ok).toBe(true);
 
-    await refreshManagedIndexes(root, { caller: "test" });
+    await refreshManagedIndexes(root, { actor: "process:test", caller: "test" });
     const index = await readFile(path.join(root, "index.md"), "utf8");
     expect(index).toContain("<!-- onyxwriter:index:start -->");
     expect(index).toContain("notes/index.md");
@@ -49,7 +50,7 @@ describe("governed Onyx agent access", () => {
 
   it("exposes deterministic JSON through the CLI", async () => {
     const root = await tempBundle();
-    const result = await runNode(["bin/onyx.mjs", "doc", "create", "--root", root, "--path", "notes/cli.md", "--title", "CLI", "--type", "note", "--json"]);
+    const result = await runNode(["bin/onyx.mjs", "doc", "create", "--root", root, "--path", "notes/cli.md", "--title", "CLI", "--type", "note", "--actor", "process:test", "--json"]);
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout);
     expect(payload.ok).toBe(true);
@@ -57,6 +58,33 @@ describe("governed Onyx agent access", () => {
     const validate = await runNode(["bin/onyx.mjs", "bundle", "validate", "--root", root, "--json"]);
     expect(validate.status).toBe(0);
     expect(JSON.parse(validate.stdout).ok).toBe(true);
+  });
+
+  it("carries actor identity through every standard mutation family", async () => {
+    const root = await tempBundle();
+    const actor = "process:mutation-test";
+    await createDocument(root, "a.md", { actor, caller: "test", title: "A" });
+    await movePath(root, "a.md", "notes/a.md", { actor, caller: "test" });
+    await renamePath(root, "notes/a.md", "renamed.md", { actor, caller: "test" });
+    const source = path.join(root, ".source.svg");
+    await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg"/>', "utf8");
+    await importAsset(root, source, { actor, caller: "test" });
+    await refreshManagedIndexes(root, { actor, caller: "test" });
+    await expect(renamePath(root, "notes/renamed.md", "bad/name.md", { actor, caller: "test" })).rejects.toMatchObject({ code: "unsafe_path" });
+    await deletePath(root, "notes/renamed.md", { actor, caller: "test" });
+
+    const records = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line));
+    for (const operation of ["document.create", "path.move", "path.rename", "asset.import", "path.delete"]) {
+      expect(records.find((record) => record.operation === operation)).toMatchObject({ actor, caller: "test", result: "ok" });
+    }
+    expect(records.filter((record) => record.operation === "index.refresh").every((record) => record.actor === actor)).toBe(true);
+    expect(records.find((record) => record.operation === "path.rename" && record.result === "error")).toMatchObject({
+      actor,
+      caller: "test",
+      code: "unsafe_path",
+      reason: "The requested path was outside the governed boundary.",
+    });
   });
 
   it("reports the application version through the CLI", async () => {
@@ -70,7 +98,7 @@ describe("governed Onyx agent access", () => {
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       ok: true,
-      application: { name: "Onyx Writer", version: "0.1.20" },
+      application: { name: "Onyx Writer", version: "0.1.21" },
       okf: { reads: ["0.1", "0.2"], authors: "0.2", preservesUnknownFrontmatter: true, explicitActorRequired: true },
     });
   });
@@ -149,14 +177,14 @@ describe("governed Onyx agent access", () => {
     expect(clearRecord.removedFields).toEqual(["resource", "tags"]);
 
     const beforeInvalidDocument = await readFile(path.join(root, "probe-a.md"), "utf8");
-    const beforeInvalidAudit = await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8");
+    const beforeInvalidAuditCount = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8")).trim().split("\n").length;
     const invalidClears = [
       ["--unset", "generated"],
       ["--unset", "unknown"],
       ["--unset", "tags", "--unset", "tags"],
       ["--unset", "tags", "--tags-json", '["overlap"]'],
     ];
-    for (const invalidArgs of invalidClears) {
+    for (const [index, invalidArgs] of invalidClears.entries()) {
       const invalid = await runNode([
         "bin/onyx.mjs", "doc", "update", "--root", root, "--path", "probe-a.md", "--content-file", probeAFile,
         "--actor", "process:cli-update", ...invalidArgs, "--json",
@@ -164,7 +192,9 @@ describe("governed Onyx agent access", () => {
       expect(invalid.status).toBe(1);
       expect(JSON.parse(invalid.stderr)).toMatchObject({ ok: false, code: "metadata_invalid" });
       expect(await readFile(path.join(root, "probe-a.md"), "utf8")).toBe(beforeInvalidDocument);
-      expect(await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8")).toBe(beforeInvalidAudit);
+      const records = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+      expect(records).toHaveLength(beforeInvalidAuditCount + index + 1);
+      expect(records.at(-1)).toMatchObject({ actor: "process:cli-update", caller: "cli", result: "error", code: "metadata_invalid" });
     }
 
     await writeFile(path.join(root, "malformed.md"), "---\ntype: [broken\n---\n\n# Broken\n", "utf8");
@@ -210,13 +240,13 @@ describe("governed Onyx agent access", () => {
     expect(updated.contents).toContain("urn:test:authored");
 
     const legacy = await tempBundle("0.1");
-    await createDocument(legacy, "legacy.md", { type: "Reference", contents: "---\ntype: Reference\ntimestamp: 2026-01-01T00:00:00Z\n---\n\n# Legacy\n" });
+    await createDocument(legacy, "legacy.md", { type: "Reference", actor: "process:test", contents: "---\ntype: Reference\ntimestamp: 2026-01-01T00:00:00Z\n---\n\n# Legacy\n" });
     expect((await readDocument(legacy, "legacy.md")).contents).not.toContain("generated:");
   });
 
   it("distinguishes missing actors from malformed actors without writing documents", async () => {
     const root = await tempBundle("0.2");
-    const requiredMessage = "An explicit OKF actor is required for v0.2 authoring.";
+    const requiredMessage = "An explicit actor is required for governed writes.";
     const invalidActors = ["Claude-Project-Manager", "alex", "human:", "agent/", "human: alex", " process:x", "process:x ", "a:b:c"];
 
     await expect(createDocument(root, "missing.md", { type: "Reference" })).rejects.toMatchObject({
@@ -262,9 +292,9 @@ describe("governed Onyx agent access", () => {
 
   it("returns explicit reserved delete errors without removing the file", async () => {
     const root = await tempBundle();
-    await expect(deletePath(root, "index.md", { caller: "test" })).rejects.toMatchObject({ code: "reserved" });
+    await expect(deletePath(root, "index.md", { actor: "process:test", caller: "test" })).rejects.toMatchObject({ code: "reserved" });
     await expect(access(path.join(root, "index.md"))).resolves.toBeUndefined();
-    const cli = await runNode(["bin/onyx.mjs", "doc", "delete", "--root", root, "--path", "index.md", "--json"]);
+    const cli = await runNode(["bin/onyx.mjs", "doc", "delete", "--root", root, "--path", "index.md", "--actor", "process:test", "--json"]);
     expect(cli.status).toBe(65);
     expect(JSON.parse(cli.stderr)).toMatchObject({ ok: false, code: "reserved" });
   });
@@ -296,6 +326,9 @@ describe("governed Onyx agent access", () => {
         additionalProperties: false,
         properties: { since: { type: "string" } },
       });
+    }
+    for (const name of ["onyx.document.create", "onyx.document.update", "onyx.document.move", "onyx.document.rename", "onyx.document.delete", "onyx.asset.import", "onyx.index.refresh"]) {
+      expect(listed.find((tool) => tool.name === name)?.inputSchema.required).toContain("actor");
     }
     expect(parseMcpText(responses[1])).toEqual(cliChanges);
     expect(parseMcpText(responses[2])).toEqual(cliImpact);
@@ -338,7 +371,7 @@ describe("governed Onyx agent access", () => {
     });
 
     proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
-    proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "mcp.md", type: "note", title: "MCP" } } })}\n`);
+    proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "onyx.document.create", arguments: { path: "mcp.md", type: "note", title: "MCP", actor: "process:test" } } })}\n`);
     proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.bundle.validate", arguments: {} } })}\n`);
 
     await waitFor(() => responses.length >= 3);

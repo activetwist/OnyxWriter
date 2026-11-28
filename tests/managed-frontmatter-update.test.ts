@@ -80,7 +80,8 @@ describe("managed OKF v0.2 frontmatter updates", () => {
     const records = (await readFile(path.join(root, AGENT_AUDIT_LOG), "utf8"))
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.operation === "document.update");
     expect(records).toEqual([
       expect.objectContaining({
         operation: "document.update",
@@ -91,7 +92,7 @@ describe("managed OKF v0.2 frontmatter updates", () => {
     ]);
   });
 
-  it("rejects unknown, generated, duplicate, and overlapping clears before document or audit mutation", async () => {
+  it("rejects invalid clears before document mutation and records each refusal", async () => {
     const root = await tempBundle();
     const original = await readFile(path.join(root, "concept.md"), "utf8");
     const attempts = [
@@ -107,10 +108,18 @@ describe("managed OKF v0.2 frontmatter updates", () => {
       ),
     ];
 
-    for (const attempt of attempts) {
+    for (const [index, attempt] of attempts.entries()) {
       await expect(attempt()).rejects.toMatchObject({ code: "metadata_invalid" });
       expect(await readFile(path.join(root, "concept.md"), "utf8")).toBe(original);
-      await expect(access(path.join(root, AGENT_AUDIT_LOG))).rejects.toThrow();
+      const records = (await readFile(path.join(root, AGENT_AUDIT_LOG), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+      expect(records).toHaveLength(index + 1);
+      expect(records.at(-1)).toMatchObject({
+        actor: "process:test",
+        operation: "document.update",
+        result: "error",
+        code: "metadata_invalid",
+        reason: "The requested metadata mutation was invalid.",
+      });
     }
   });
 

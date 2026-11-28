@@ -89,7 +89,8 @@ async function dispatch({ positionals, flags }) {
   if (group === "migrate" && action === "plan") {
     return planOkfMigration(requireRoot(flags), {
       timestampMode: flags["timestamp-mode"] ?? "leave",
-      actor: flags.actor,
+      actor: requireActor(flags),
+      caller: "cli",
       plannedAt: flags["planned-at"],
       perDocument: jsonFlag(flags, "per-document-json") ?? {},
     });
@@ -97,6 +98,8 @@ async function dispatch({ positionals, flags }) {
   if (group === "migrate" && action === "apply") {
     const plan = JSON.parse(await readFile(requireFlag(flags, "plan-file"), "utf8"));
     return applyOkfMigration(requireRoot(flags), plan, {
+      actor: requireActor(flags),
+      caller: "cli",
       confirm: flags.confirm === true || flags.confirm === "true",
       confirmPlanHash: requireFlag(flags, "confirm-plan-hash"),
       recoveryDirectory: flags["recovery-dir"],
@@ -131,22 +134,23 @@ async function dispatch({ positionals, flags }) {
       unsetFields: repeatedFlag(flags, "unset"),
     });
   }
-  if (group === "doc" && action === "move") return movePath(root, requireFlag(flags, "from"), requireFlag(flags, "to"), { caller: "cli" });
-  if (group === "doc" && action === "rename") return renamePath(root, requireFlag(flags, "path"), requireFlag(flags, "name"), { caller: "cli" });
-  if (group === "doc" && action === "delete") return deletePath(root, requireFlag(flags, "path"), { caller: "cli" });
-  if (group === "index" && action === "refresh") return refreshManagedIndexes(root, { caller: "cli" });
+  if (group === "doc" && action === "move") return movePath(root, requireFlag(flags, "from"), requireFlag(flags, "to"), { actor: requireActor(flags), caller: "cli" });
+  if (group === "doc" && action === "rename") return renamePath(root, requireFlag(flags, "path"), requireFlag(flags, "name"), { actor: requireActor(flags), caller: "cli" });
+  if (group === "doc" && action === "delete") return deletePath(root, requireFlag(flags, "path"), { actor: requireActor(flags), caller: "cli" });
+  if (group === "index" && action === "refresh") return refreshManagedIndexes(root, { actor: requireActor(flags), caller: "cli" });
   if (group === "links" && action === "check") return checkLinks(root);
   if (group === "graph" && action === "export") return graphSummary(root);
-  if (group === "asset" && action === "import") return importAsset(root, requireFlag(flags, "source"), { caller: "cli" });
+  if (group === "asset" && action === "import") return importAsset(root, requireFlag(flags, "source"), { actor: requireActor(flags), caller: "cli" });
   throw new OnyxCoreError("usage", `Unknown command: ${[group, action].filter(Boolean).join(" ")}`);
 }
 
 function metadataOptions(flags) {
+  const actor = requireActor(flags);
   const generated = flags.actor || flags["generated-at"]
-    ? { by: flags.actor, at: flags["generated-at"] }
+    ? { by: actor, at: flags["generated-at"] }
     : undefined;
   return {
-    actor: flags.actor,
+    actor,
     resource: flags.resource,
     tags: jsonFlag(flags, "tags-json"),
     generated,
@@ -213,6 +217,16 @@ function requirePassphrase(flags) {
   return requireFlag(flags, "passphrase");
 }
 
+function requireActor(flags) {
+  const value = flags.actor;
+  if (value === undefined || value === true || value === "") {
+    throw new OnyxCoreError("actor_required", "An explicit actor is required for governed writes.", {
+      path: String(flags.path ?? flags.from ?? ""),
+    });
+  }
+  return String(value);
+}
+
 function requireFlag(flags, key) {
   const value = flags[key];
   if (value === undefined || value === true || value === "") throw new OnyxCoreError("usage", `Missing required --${key}.`);
@@ -272,13 +286,13 @@ Usage:
   onyx doc create --root .plandocs --path notes/example.md --type note --title "Example" --actor human:you
   onyx doc read --root .plandocs --path notes/example.md [--json]
   onyx doc update --root .plandocs --path notes/example.md --content-file update.md --actor human:you [--expected-hash HASH] [--unset FIELD ...]
-  onyx doc move --root .plandocs --from notes/example.md --to archive/example.md
-  onyx doc rename --root .plandocs --path notes/example.md --name renamed.md
-  onyx doc delete --root .plandocs --path notes/example.md
-  onyx index refresh --root .plandocs
+  onyx doc move --root .plandocs --from notes/example.md --to archive/example.md --actor human:you
+  onyx doc rename --root .plandocs --path notes/example.md --name renamed.md --actor human:you
+  onyx doc delete --root .plandocs --path notes/example.md --actor human:you
+  onyx index refresh --root .plandocs --actor human:you
   onyx links check --root .plandocs [--json]
   onyx graph export --root .plandocs [--json]
-  onyx asset import --root .plandocs --source ./diagram.svg
+  onyx asset import --root .plandocs --source ./diagram.svg --actor human:you
 
 Encrypted folder storage:
   onyx encrypted init --root ./RemoteEncrypted --passphrase "..." --name "My Bundle"
@@ -295,8 +309,8 @@ Sealed bundle prototype:
   onyx sealed write --target bundle.onyxsealed --passphrase "..." --path notes/example.md --content-file update.md --actor human:you
 
 Explicit OKF migration (standard directory bundles only):
-  onyx migrate plan --root ./bundle --timestamp-mode leave --json
-  onyx migrate apply --root ./bundle --plan-file plan.json --confirm --confirm-plan-hash HASH [--recovery-dir PATH]
+  onyx migrate plan --root ./bundle --timestamp-mode leave --actor human:you --json
+  onyx migrate apply --root ./bundle --plan-file plan.json --actor human:you --confirm --confirm-plan-hash HASH [--recovery-dir PATH]
   onyx migrate restore --recovery-dir PATH --target EMPTY_PATH --confirm
 
 OKF v0.2 metadata flags:
@@ -307,7 +321,7 @@ OKF v0.2 metadata flags:
 
 Change navigation:
   --since accepts an ISO datetime for the first drain or the opaque nextCursor returned by a prior drain.
-  Consumers retain their own cursors. actor is the recorded audit caller surface, not OKF authorship.
+  Consumers retain their own cursors. New records expose audit.actor; legacy records report actor unavailable.
   index.refresh is classified as maintenance. Impact joins changes to the current graph, not historical state.
 `;
 }

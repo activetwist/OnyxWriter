@@ -150,101 +150,112 @@ export async function readDocument(root, relativePath) {
 
 export async function createDocument(root, relativePath, options = {}) {
   const rootPath = await ensureRoot(root);
-  const cleanPath = requireMarkdownPath(relativePath, { allowReserved: false });
-  const absolutePath = await resolveNewPath(rootPath, cleanPath);
-  const exists = await pathExists(absolutePath);
-  if (exists) throw new OnyxCoreError("exists", `Document already exists: ${cleanPath}`, { path: cleanPath });
-  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-  let contents = ensureConceptDocument(cleanPath, options.contents ?? "", {
-    type: options.type ?? "note",
-    title: options.title ?? markdownTitleFallback(cleanPath),
+  const event = auditEvent(options, "document.create", auditPathHint(relativePath));
+  let createdPath = "";
+  return runAuditedMutation(rootPath, event, async ({ actor }) => {
+    const cleanPath = requireMarkdownPath(relativePath, { allowReserved: false });
+    event.path = cleanPath;
+    const absolutePath = await resolveNewPath(rootPath, cleanPath);
+    const exists = await pathExists(absolutePath);
+    if (exists) throw new OnyxCoreError("exists", `Document already exists: ${cleanPath}`, { path: cleanPath });
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    let contents = ensureConceptDocument(cleanPath, options.contents ?? "", {
+      type: options.type ?? "note",
+      title: options.title ?? markdownTitleFallback(cleanPath),
+    });
+    const declaredVersion = await bundleDeclaredVersion(rootPath);
+    if (declaredVersion === "0.2") contents = prepareStandaloneV02Document(cleanPath, contents, { ...options, actor });
+    await atomicWriteText(absolutePath, contents);
+    createdPath = absolutePath;
+    await refreshManagedIndexes(rootPath, { actor, caller: "core" });
+    const written = await readDocument(rootPath, cleanPath);
+    return { ok: true, document: written };
+  }, {
+    onAuditFailure: async () => {
+      if (!createdPath) return false;
+      await fs.rm(createdPath, { force: true });
+      await refreshManagedIndexes(rootPath, { audit: false });
+      return true;
+    },
   });
-  const declaredVersion = await bundleDeclaredVersion(rootPath);
-  if (declaredVersion === "0.2") contents = prepareStandaloneV02Document(cleanPath, contents, options);
-  await atomicWriteText(absolutePath, contents);
-  await refreshManagedIndexes(rootPath);
-  await appendAudit(rootPath, {
-    caller: options.caller ?? "core",
-    operation: "document.create",
-    path: cleanPath,
-    result: "ok",
-  });
-  const written = await readDocument(rootPath, cleanPath);
-  return { ok: true, document: written };
 }
 
 export async function updateDocument(root, relativePath, contents, options = {}) {
   const rootPath = await ensureRoot(root);
-  const cleanPath = requireMarkdownPath(relativePath, { allowReserved: false });
-  const current = await readDocument(rootPath, cleanPath);
-  assertWritePrecondition(current, options);
-  const supplied = String(contents ?? "");
-  const suppliedHasFrontmatter = supplied.replace(/\r\n/g, "\n").startsWith("---\n");
-  let nextContents = suppliedHasFrontmatter
-    ? ensureConceptDocument(cleanPath, supplied, { type: options.type ?? "note", title: options.title ?? markdownTitleFallback(cleanPath) })
-    : replaceStandaloneDocumentBody(current.contents, supplied);
-  const declaredVersion = await bundleDeclaredVersion(rootPath);
-  let unsetFields = [];
-  if (declaredVersion === "0.2") {
-    const incomingFrontmatter = suppliedHasFrontmatter ? parseDocument(cleanPath, nextContents).frontmatter : undefined;
-    unsetFields = validateUnsetFields(cleanPath, options, incomingFrontmatter);
-    if (suppliedHasFrontmatter) nextContents = preserveManagedFrontmatter(cleanPath, current.contents, nextContents, incomingFrontmatter);
-    nextContents = prepareStandaloneV02Document(cleanPath, nextContents, { ...options, unsetFields });
-  }
-  const absolutePath = await resolveExistingPath(rootPath, cleanPath);
-  await atomicWriteText(absolutePath, nextContents);
-  if (unsetFields.length) {
-    try {
-      await refreshManagedIndexes(rootPath, { audit: false });
-      await appendAudit(rootPath, {
-        caller: options.caller ?? "core",
-        operation: "document.update",
-        path: cleanPath,
-        result: "ok",
-        removedFields: unsetFields,
-      }, { required: true });
-    } catch (error) {
+  const event = auditEvent(options, "document.update", auditPathHint(relativePath));
+  let rollback;
+  return runAuditedMutation(rootPath, event, async ({ actor }) => {
+    const cleanPath = requireMarkdownPath(relativePath, { allowReserved: false });
+    event.path = cleanPath;
+    const current = await readDocument(rootPath, cleanPath);
+    assertWritePrecondition(current, options);
+    const supplied = String(contents ?? "");
+    const suppliedHasFrontmatter = supplied.replace(/\r\n/g, "\n").startsWith("---\n");
+    let nextContents = suppliedHasFrontmatter
+      ? ensureConceptDocument(cleanPath, supplied, { type: options.type ?? "note", title: options.title ?? markdownTitleFallback(cleanPath) })
+      : replaceStandaloneDocumentBody(current.contents, supplied);
+    const declaredVersion = await bundleDeclaredVersion(rootPath);
+    let unsetFields = [];
+    if (declaredVersion === "0.2") {
+      const incomingFrontmatter = suppliedHasFrontmatter ? parseDocument(cleanPath, nextContents).frontmatter : undefined;
+      unsetFields = validateUnsetFields(cleanPath, options, incomingFrontmatter);
+      if (suppliedHasFrontmatter) nextContents = preserveManagedFrontmatter(cleanPath, current.contents, nextContents, incomingFrontmatter);
+      nextContents = prepareStandaloneV02Document(cleanPath, nextContents, { ...options, actor, unsetFields });
+    }
+    event.removedFields = unsetFields.length ? unsetFields : undefined;
+    const absolutePath = await resolveExistingPath(rootPath, cleanPath);
+    await atomicWriteText(absolutePath, nextContents);
+    rollback = async () => {
       await atomicWriteText(absolutePath, current.contents);
       await refreshManagedIndexes(rootPath, { audit: false });
-      if (error instanceof OnyxCoreError && error.code === "audit_failed") throw error;
-      throw new OnyxCoreError("audit_failed", "Unable to record the audited metadata clear; the document was restored.", {
-        path: cleanPath,
-        cause: error instanceof Error ? error.message : String(error),
-      });
-    }
-  } else {
-    await refreshManagedIndexes(rootPath);
-    await appendAudit(rootPath, {
-      caller: options.caller ?? "core",
-      operation: "document.update",
-      path: cleanPath,
-      result: "ok",
-    });
-  }
-  return { ok: true, document: await readDocument(rootPath, cleanPath) };
+      return true;
+    };
+    await refreshManagedIndexes(rootPath, { actor, caller: "core" });
+    return { ok: true, document: await readDocument(rootPath, cleanPath) };
+  }, { onAuditFailure: async () => rollback ? rollback() : false });
 }
 
 export async function deletePath(root, relativePath, options = {}) {
   const rootPath = await ensureRoot(root);
-  const cleanPath = normalizeWorkspacePath(relativePath);
-  if (!cleanPath) throw new OnyxCoreError("unsafe_path", "Bundle root cannot be deleted.");
-  if (isReservedMarkdown(cleanPath)) throw new OnyxCoreError("reserved", "Reserved system files cannot be deleted.", { path: cleanPath });
-  const absolutePath = await resolveExistingPath(rootPath, cleanPath);
-  await fs.rm(absolutePath, { recursive: true, force: false });
-  await refreshManagedIndexes(rootPath);
-  await appendAudit(rootPath, {
-    caller: options.caller ?? "core",
-    operation: "path.delete",
-    path: cleanPath,
-    result: "ok",
+  const event = auditEvent(options, "path.delete", auditPathHint(relativePath));
+  return runAuditedMutation(rootPath, event, async ({ actor }) => {
+    const cleanPath = normalizeWorkspacePath(relativePath);
+    event.path = cleanPath;
+    if (!cleanPath) throw new OnyxCoreError("unsafe_path", "Bundle root cannot be deleted.");
+    if (isReservedMarkdown(cleanPath)) throw new OnyxCoreError("reserved", "Reserved system files cannot be deleted.", { path: cleanPath });
+    const absolutePath = await resolveExistingPath(rootPath, cleanPath);
+    await fs.rm(absolutePath, { recursive: true, force: false });
+    await refreshManagedIndexes(rootPath, { actor, caller: "core" });
+    return { ok: true, path: cleanPath };
   });
-  return { ok: true, path: cleanPath };
 }
 
 export async function movePath(root, fromPath, toPath, options = {}) {
   const rootPath = await ensureRoot(root);
+  const event = auditEvent(options, options.operation ?? "path.move", auditPathHint(fromPath), auditPathHint(toPath));
+  return runAuditedMutation(rootPath, event, async ({ actor }) => performMove(rootPath, fromPath, toPath, actor, event));
+}
+
+export async function renamePath(root, relativePath, newName, options = {}) {
+  const rootPath = await ensureRoot(root);
+  const event = auditEvent(options, "path.rename", auditPathHint(relativePath));
+  return runAuditedMutation(rootPath, event, async ({ actor }) => {
+    const cleanPath = normalizeWorkspacePath(relativePath);
+    event.path = cleanPath;
+    const safeName = String(newName ?? "").trim();
+    if (!safeName || safeName.includes("/") || safeName.includes("\\")) {
+      throw new OnyxCoreError("unsafe_path", "New name must be a single path segment.");
+    }
+    const target = normalizeWorkspacePath([...cleanPath.split("/").slice(0, -1), safeName].filter(Boolean).join("/"));
+    return performMove(rootPath, cleanPath, target, actor, event);
+  });
+}
+
+async function performMove(rootPath, fromPath, toPath, actor, event) {
   const cleanFrom = normalizeWorkspacePath(fromPath);
   const cleanTo = normalizeWorkspacePath(toPath);
+  event.path = cleanFrom;
+  event.targetPath = cleanTo;
   if (!cleanFrom || !cleanTo) throw new OnyxCoreError("unsafe_path", "Move paths must be inside the bundle.");
   if (cleanTo.startsWith(`${cleanFrom}/`)) throw new OnyxCoreError("unsafe_path", "Cannot move an item into itself.", { from: cleanFrom, to: cleanTo });
   if (isReservedMarkdown(cleanFrom) || isReservedMarkdown(cleanTo)) {
@@ -257,29 +268,18 @@ export async function movePath(root, fromPath, toPath, options = {}) {
   await fs.mkdir(path.dirname(targetAbsolute), { recursive: true });
   await fs.rename(sourceAbsolute, targetAbsolute);
   await repairLinksForMoves(rootPath, movedMarkdown);
-  await refreshManagedIndexes(rootPath);
-  await appendAudit(rootPath, {
-    caller: options.caller ?? "core",
-    operation: "path.move",
-    path: cleanFrom,
-    targetPath: cleanTo,
-    result: "ok",
-  });
+  await refreshManagedIndexes(rootPath, { actor, caller: "core" });
   return { ok: true, from: cleanFrom, to: cleanTo, movedMarkdown };
-}
-
-export async function renamePath(root, relativePath, newName, options = {}) {
-  const cleanPath = normalizeWorkspacePath(relativePath);
-  const safeName = String(newName ?? "").trim();
-  if (!safeName || safeName.includes("/") || safeName.includes("\\")) {
-    throw new OnyxCoreError("unsafe_path", "New name must be a single path segment.");
-  }
-  const target = normalizeWorkspacePath([...cleanPath.split("/").slice(0, -1), safeName].filter(Boolean).join("/"));
-  return movePath(root, cleanPath, target, { ...options, operation: "path.rename" });
 }
 
 export async function refreshManagedIndexes(root, options = {}) {
   const rootPath = await ensureRoot(root);
+  if (options.audit === false) return writeManagedIndexes(rootPath);
+  const event = auditEvent(options, "index.refresh", "");
+  return runAuditedMutation(rootPath, event, async () => writeManagedIndexes(rootPath));
+}
+
+async function writeManagedIndexes(rootPath) {
   const tree = await listBundleTree(rootPath, { includeOtherFiles: false });
   const directories = collectDirectoryPaths(tree);
   for (const directoryPath of directories) {
@@ -289,14 +289,6 @@ export async function refreshManagedIndexes(root, options = {}) {
     const existing = (await pathExists(absolutePath)) ? await fs.readFile(absolutePath, "utf8") : defaultIndexContent(tree, directoryPath);
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
     await atomicWriteText(absolutePath, updateManagedIndexContent(existing, managedBlock));
-  }
-  if (options.audit !== false) {
-    await appendAudit(rootPath, {
-      caller: options.caller ?? "core",
-      operation: "index.refresh",
-      path: "",
-      result: "ok",
-    });
   }
   return { ok: true, indexCount: directories.length };
 }
@@ -373,21 +365,19 @@ export async function graphSummary(root) {
 
 export async function importAsset(root, sourcePath, options = {}) {
   const rootPath = await ensureRoot(root);
-  const sourceAbsolute = path.resolve(String(sourcePath ?? ""));
-  const extension = path.extname(sourceAbsolute).toLowerCase();
-  if (!IMAGE_EXTENSIONS.has(extension)) throw new OnyxCoreError("unsupported_asset", "Only image assets are supported.", { sourcePath });
-  const safeName = sanitizeAssetFilename(path.basename(sourceAbsolute));
-  const relativePath = normalizeWorkspacePath(["assets", "images", safeName].join("/"));
-  const targetAbsolute = await resolveNewPath(rootPath, relativePath);
-  await fs.mkdir(path.dirname(targetAbsolute), { recursive: true });
-  await fs.copyFile(sourceAbsolute, targetAbsolute);
-  await appendAudit(rootPath, {
-    caller: options.caller ?? "core",
-    operation: "asset.import",
-    path: relativePath,
-    result: "ok",
+  const event = auditEvent(options, "asset.import", "");
+  return runAuditedMutation(rootPath, event, async () => {
+    const sourceAbsolute = path.resolve(String(sourcePath ?? ""));
+    const extension = path.extname(sourceAbsolute).toLowerCase();
+    if (!IMAGE_EXTENSIONS.has(extension)) throw new OnyxCoreError("unsupported_asset", "Only image assets are supported.", { sourcePath });
+    const safeName = sanitizeAssetFilename(path.basename(sourceAbsolute));
+    const relativePath = normalizeWorkspacePath(["assets", "images", safeName].join("/"));
+    event.path = relativePath;
+    const targetAbsolute = await resolveNewPath(rootPath, relativePath);
+    await fs.mkdir(path.dirname(targetAbsolute), { recursive: true });
+    await fs.copyFile(sourceAbsolute, targetAbsolute);
+    return { ok: true, path: relativePath };
   });
-  return { ok: true, path: relativePath };
 }
 
 export async function readAsset(root, relativePath) {
@@ -1150,24 +1140,128 @@ function mimeTypeForPath(relativePath) {
   return "application/octet-stream";
 }
 
-async function appendAudit(rootPath, event, options = {}) {
+function auditEvent(options, operation, eventPath, targetPath) {
+  return {
+    caller: String(options.caller ?? "core"),
+    actor: requireAuditActor(options.actor, eventPath),
+    operation,
+    path: eventPath,
+    targetPath,
+  };
+}
+
+function requireAuditActor(actor, eventPath) {
+  const value = String(actor ?? "");
+  if (!value) throw new OnyxCoreError("actor_required", "An explicit actor is required for governed writes.", { path: eventPath ?? "" });
+  if (!isActor(value)) {
+    throw new OnyxCoreError(
+      "actor_invalid",
+      `Actor ${JSON.stringify(value)} is not valid. Use human:<name>, process:<name>, or <tool>/<version>.`,
+      { path: eventPath ?? "", actor: value },
+    );
+  }
+  return value;
+}
+
+function auditPathHint(value) {
+  try {
+    return normalizeWorkspacePath(value);
+  } catch {
+    return "";
+  }
+}
+
+async function runAuditedMutation(rootPath, event, operation, options = {}) {
+  await ensureAuditWritable(rootPath, event);
+  let result;
+  try {
+    result = await operation({ actor: event.actor, caller: event.caller });
+  } catch (error) {
+    if (error instanceof OnyxCoreError && error.code === "audit_failed") throw error;
+    await appendAudit(rootPath, {
+      ...event,
+      result: "error",
+      code: auditErrorCode(error),
+      reason: sanitizedAuditReason(error),
+    });
+    throw error;
+  }
+  try {
+    await appendAudit(rootPath, { ...event, result: "ok" });
+  } catch (error) {
+    let rolledBack = false;
+    if (options.onAuditFailure) {
+      try {
+        rolledBack = await options.onAuditFailure() === true;
+      } catch {
+        rolledBack = false;
+      }
+    }
+    throw new OnyxCoreError("audit_failed", "Unable to persist the required audit record.", {
+      operation: event.operation,
+      path: event.path ?? "",
+      sideEffect: rolledBack ? "rolled_back" : "operation_may_have_completed",
+      cause: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return result;
+}
+
+async function ensureAuditWritable(rootPath, event) {
+  try {
+    const handle = await fs.open(path.join(rootPath, AGENT_AUDIT_LOG), "a");
+    await handle.close();
+  } catch (error) {
+    throw new OnyxCoreError("audit_failed", "The required audit log is not appendable.", {
+      operation: event.operation,
+      path: event.path ?? "",
+      sideEffect: "not_started",
+      cause: error && typeof error.code === "string" ? error.code : "io_error",
+    });
+  }
+}
+
+function auditErrorCode(error) {
+  if (error instanceof OnyxCoreError && error.code) return error.code;
+  return "operation_failed";
+}
+
+function sanitizedAuditReason(error) {
+  const reasons = {
+    actor_mismatch: "Actor metadata did not match the acting identity.",
+    conflict: "The write precondition did not match current file state.",
+    exists: "The target already exists.",
+    metadata_invalid: "The requested metadata mutation was invalid.",
+    not_found: "The requested bundle path was not found.",
+    parse: "The requested document could not be parsed.",
+    reserved: "The requested operation is not allowed for a reserved path.",
+    unsafe_path: "The requested path was outside the governed boundary.",
+    unsupported_asset: "The requested asset type is not supported.",
+  };
+  return reasons[auditErrorCode(error)] ?? "The governed operation failed.";
+}
+
+async function appendAudit(rootPath, event) {
   const record = {
     timestamp: new Date().toISOString(),
-    caller: event.caller ?? "unknown",
+    caller: event.caller,
+    actor: event.actor,
     operation: event.operation,
     path: event.path ?? "",
     targetPath: event.targetPath,
     result: event.result ?? "ok",
     code: event.code,
+    reason: event.reason,
     removedFields: event.removedFields,
   };
   try {
     await fs.appendFile(path.join(rootPath, AGENT_AUDIT_LOG), `${JSON.stringify(record)}\n`, "utf8");
   } catch (error) {
-    if (!options.required) return;
-    throw new OnyxCoreError("audit_failed", "Unable to record the audited metadata clear; the document was restored.", {
+    throw new OnyxCoreError("audit_failed", "Unable to persist the required audit record.", {
+      operation: event.operation,
       path: event.path ?? "",
-      cause: error instanceof Error ? error.message : String(error),
+      sideEffect: "operation_may_have_completed",
+      cause: error && typeof error.code === "string" ? error.code : "io_error",
     });
   }
 }

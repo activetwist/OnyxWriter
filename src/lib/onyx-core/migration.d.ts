@@ -14,7 +14,8 @@ export interface OkfMigrationPlan {
   fromVersion: "0.1";
   toVersion: "0.2";
   timestampMode: "leave" | "authorship" | "review";
-  actor: string | null;
+  actor: string;
+  caller: string;
   plannedAt: string;
   perDocument: Record<string, "leave" | "authorship" | "review">;
   sourceFiles: Array<{ path: string; bytes: number; sha256: string }>;

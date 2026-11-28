@@ -32,7 +32,9 @@ export async function queryRecordedChanges(rootPath, since) {
   const selected = start.kind === "iso"
     ? records.filter(({ record }) => Date.parse(record.timestamp) > start.timestampMs)
     : records;
-  const changes = selected.map(({ record }) => normalizeChange(record));
+  const changes = selected
+    .filter(({ record }) => record.result !== "error")
+    .map(({ record }) => normalizeChange(record));
   const maintenance = changes.filter((change) => change.classification === "maintenance").length;
   return {
     ok: true,
@@ -190,14 +192,20 @@ function validateRecord(record, offset) {
   if (record.targetPath !== undefined && typeof record.targetPath !== "string") {
     throw navigationError("audit_malformed", "The bundle audit record targetPath must be a string when present.", { offset, field: "targetPath" });
   }
+  if (record.actor !== undefined && typeof record.actor !== "string") {
+    throw navigationError("audit_malformed", "The bundle audit record actor must be a string when present.", { offset, field: "actor" });
+  }
+  if (record.result !== undefined && !["ok", "error"].includes(record.result)) {
+    throw navigationError("audit_malformed", "The bundle audit record result must be ok or error when present.", { offset, field: "result" });
+  }
 }
 
 function normalizeChange(record) {
   return omitUndefined({
     timestamp: record.timestamp,
     caller: record.caller,
-    actor: record.caller,
-    actorSource: "audit.caller",
+    actor: typeof record.actor === "string" ? record.actor : null,
+    actorSource: typeof record.actor === "string" ? "audit.actor" : "legacy-unavailable",
     operation: record.operation,
     path: record.path,
     targetPath: record.targetPath,

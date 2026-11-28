@@ -31,10 +31,11 @@ export async function planOkfMigration(root, options = {}) {
   }
   const timestampMode = requireTimestampMode(options.timestampMode ?? "leave");
   const actor = requireMigrationActor(timestampMode, options.actor);
+  const caller = requireMigrationCaller(options.caller ?? "operator");
   const plannedAt = options.plannedAt ?? new Date().toISOString();
   if (Number.isNaN(Date.parse(plannedAt))) throw new OnyxMigrationError("options_invalid", "plannedAt must be an ISO 8601 datetime.");
   const perDocument = normalizeOverrides(options.perDocument ?? {});
-  const transform = buildMigrationTransform(source.contents, { timestampMode, actor, plannedAt, perDocument });
+  const transform = buildMigrationTransform(source.contents, { timestampMode, actor, caller, plannedAt, perDocument });
   const planCore = {
     format: "onyx.okf-migration-plan",
     version: OKF_MIGRATION_VERSION,
@@ -42,7 +43,8 @@ export async function planOkfMigration(root, options = {}) {
     fromVersion: "0.1",
     toVersion: "0.2",
     timestampMode,
-    actor: actor || null,
+    actor,
+    caller,
     plannedAt,
     perDocument,
     sourceFiles: source.files,
@@ -57,14 +59,28 @@ export async function planOkfMigration(root, options = {}) {
 }
 
 export async function applyOkfMigration(root, plan, options = {}) {
+  const rootPath = await requireStandardDirectory(root);
+  const actor = requireMigrationActor(plan?.timestampMode ?? "leave", options.actor);
+  const caller = requireMigrationCaller(options.caller ?? "operator");
+  try {
+    return await applyOkfMigrationOperation(rootPath, plan, { ...options, actor, caller });
+  } catch (error) {
+    if (error instanceof OnyxMigrationError && error.code === "audit_failed") throw error;
+    await appendMigrationFailure(rootPath, { actor, caller, error });
+    throw error;
+  }
+}
+
+async function applyOkfMigrationOperation(rootPath, plan, options) {
   if (!options.confirm || options.confirmPlanHash !== plan?.planHash) {
     throw new OnyxMigrationError("confirmation_required", "Apply requires explicit confirmation with the exact dry-run plan hash.");
   }
   if (hashCanonical(planWithoutEnvelope(plan)) !== plan.planHash) {
     throw new OnyxMigrationError("plan_invalid", "Migration plan content does not match its plan hash.");
   }
-  const rootPath = await requireStandardDirectory(root);
   if (path.resolve(rootPath) !== path.resolve(plan.rootPath)) throw new OnyxMigrationError("plan_root_mismatch", "Migration plan belongs to a different bundle root.");
+  if (options.actor !== plan.actor) throw new OnyxMigrationError("actor_mismatch", "Apply actor must match the actor recorded in the confirmed plan.");
+  if (options.caller !== plan.caller) throw new OnyxMigrationError("caller_mismatch", "Apply caller must match the transport recorded in the confirmed plan.");
   const current = await snapshotDirectory(rootPath);
   if (current.aggregateHash !== plan.sourceAggregateHash || JSON.stringify(current.files) !== JSON.stringify(plan.sourceFiles)) {
     throw new OnyxMigrationError("source_changed", "Bundle files changed after the dry run; create a new plan before applying.", {
@@ -81,7 +97,8 @@ export async function applyOkfMigration(root, plan, options = {}) {
 
   const transform = buildMigrationTransform(current.contents, {
     timestampMode: plan.timestampMode,
-    actor: plan.actor ?? "",
+    actor: plan.actor,
+    caller: plan.caller,
     plannedAt: plan.plannedAt,
     perDocument: plan.perDocument,
   });
@@ -237,7 +254,8 @@ function buildMigrationTransform(contents, options) {
   const currentAudit = contents[auditPath] ?? "";
   const audit = {
     timestamp: options.plannedAt,
-    caller: options.actor || "operator",
+    caller: options.caller,
+    actor: options.actor,
     operation: "okf.migration.apply",
     path: "",
     result: "ok",
@@ -404,10 +422,54 @@ function requireTimestampMode(mode) {
 }
 
 function requireMigrationActor(mode, actor) {
-  if (mode === "leave" && !actor) return "";
   const value = String(actor ?? "").trim();
-  if (!/^human:[^\s:]+$/.test(value)) throw new OnyxMigrationError("actor_required", `${mode} migration requires an explicit human:<id> actor.`);
+  if (!value) throw new OnyxMigrationError("actor_required", `${mode} migration requires an explicit actor.`);
+  if (mode !== "leave" && !/^human:[^\s:]+$/.test(value)) {
+    throw new OnyxMigrationError("actor_required", `${mode} migration requires an explicit human:<id> actor.`);
+  }
+  if (!/^(?:human:[^\s:]+|process:[^\s:]+|[^\s/:]+\/[^\s/]+)$/.test(value)) {
+    throw new OnyxMigrationError("actor_invalid", "Migration actor must use human:<name>, process:<name>, or <tool>/<version>.");
+  }
   return value;
+}
+
+function requireMigrationCaller(caller) {
+  const value = String(caller ?? "").trim();
+  if (!value) throw new OnyxMigrationError("caller_invalid", "Migration caller transport is required.");
+  return value;
+}
+
+async function appendMigrationFailure(rootPath, { actor, caller, error }) {
+  const code = error instanceof OnyxMigrationError && error.code ? error.code : "apply_failed";
+  const reasons = {
+    actor_mismatch: "The apply actor did not match the confirmed migration plan.",
+    caller_mismatch: "The apply transport did not match the confirmed migration plan.",
+    confirmation_required: "The migration confirmation was incomplete.",
+    plan_invalid: "The migration plan failed integrity validation.",
+    plan_root_mismatch: "The migration plan belonged to a different bundle.",
+    plan_stale: "The confirmed migration plan was stale.",
+    recovery_exists: "The recovery destination already existed.",
+    source_changed: "The source bundle changed after planning.",
+    validation_failed: "The migrated bundle failed validation and was restored.",
+  };
+  const record = {
+    timestamp: new Date().toISOString(),
+    caller,
+    actor,
+    operation: "okf.migration.apply",
+    path: "",
+    result: "error",
+    code,
+    reason: reasons[code] ?? "The governed migration failed.",
+  };
+  try {
+    await fs.appendFile(path.join(rootPath, ".onyx-agent-audit.jsonl"), `${JSON.stringify(record)}\n`, "utf8");
+  } catch (appendError) {
+    throw new OnyxMigrationError("audit_failed", "Unable to persist the required migration failure record.", {
+      sideEffect: "operation_status_unknown",
+      cause: appendError && typeof appendError.code === "string" ? appendError.code : "io_error",
+    });
+  }
 }
 
 function normalizeOverrides(overrides) {

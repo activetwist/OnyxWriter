@@ -7,8 +7,8 @@ export type ChangeClassification = "substantive" | "maintenance";
 export interface RecordedChange {
   timestamp: string;
   caller: string;
-  actor: string;
-  actorSource: "audit.caller";
+  actor: string | null;
+  actorSource: "audit.actor" | "legacy-unavailable";
   operation: string;
   path: string;
   targetPath?: string;

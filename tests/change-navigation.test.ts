@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 describe("change navigation audit feed", () => {
-  it("returns ordered records after an ISO instant with caller actor provenance and maintenance counts", async () => {
+  it("returns ordered records after an ISO instant with distinct caller and actor provenance", async () => {
     const root = await tempBundle();
     await audit(root, [
       event("2026-08-19T10:00:00.000Z", "core", "index.refresh", ""),
@@ -29,12 +29,44 @@ describe("change navigation audit feed", () => {
     ]);
     expect(result.changes[1]).toMatchObject({
       caller: "cli",
-      actor: "cli",
-      actorSource: "audit.caller",
+      actor: "process:test",
+      actorSource: "audit.actor",
       classification: "substantive",
     });
     expect(result.changes[2]).toMatchObject({ path: "notes/a.md", targetPath: "archive/a.md" });
     expect(result.counts).toEqual({ total: 4, substantive: 3, maintenance: 1 });
+  });
+
+  it("marks legacy actor as unavailable instead of copying caller", async () => {
+    const root = await tempBundle();
+    await audit(root, [{
+      timestamp: "2026-08-19T10:00:00.000Z",
+      caller: "mcp",
+      operation: "document.update",
+      path: "notes/a.md",
+      result: "ok",
+    }]);
+
+    const result = await changesSince(root, "2026-01-01T00:00:00Z");
+    expect(result.changes[0]).toMatchObject({
+      caller: "mcp",
+      actor: null,
+      actorSource: "legacy-unavailable",
+    });
+  });
+
+  it("advances cursors across failures without counting them as changes", async () => {
+    const root = await tempBundle();
+    await audit(root, [
+      event("2026-08-19T10:00:00.000Z", "cli", "document.create", "a.md"),
+      { ...event("2026-08-19T10:00:01.000Z", "cli", "document.create", "a.md"), result: "error", code: "exists", reason: "The target already exists." },
+      event("2026-08-19T10:00:02.000Z", "core", "index.refresh", ""),
+    ]);
+
+    const result = await changesSince(root, "2026-01-01T00:00:00Z");
+    expect(result.changes.map((change: { operation: string }) => change.operation)).toEqual(["document.create", "index.refresh"]);
+    expect(result.counts).toEqual({ total: 2, substantive: 1, maintenance: 1 });
+    expect((await changesSince(root, result.nextCursor)).changes).toEqual([]);
   });
 
   it("uses the cursor rather than duplicate timestamps and lets consumers advance independently", async () => {
@@ -184,7 +216,7 @@ async function appendAudit(root: string, record: unknown): Promise<void> {
 }
 
 function event(timestamp: string, caller: string, operation: string, eventPath: string, targetPath?: string) {
-  return { timestamp, caller, operation, path: eventPath, targetPath, result: "ok" };
+  return { timestamp, caller, actor: "process:test", operation, path: eventPath, targetPath, result: "ok" };
 }
 
 function document(title: string, body = "") {

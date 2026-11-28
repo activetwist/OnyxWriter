@@ -35,9 +35,9 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
       { jsonrpc: "2.0", id: 17, method: "tools/call", params: { name: "onyx.document.update", arguments: { path: "probe-a.md", contents: probeA, actor: "process:mcp-update", unset: ["tags"], tags: ["overlap"] } } },
       { jsonrpc: "2.0", id: 18, method: "tools/call", params: { name: "onyx.document.read", arguments: { path: "malformed.md" } } },
       { jsonrpc: "2.0", id: 19, method: "resources/read", params: { uri: "onyx://document/probe-a.md" } },
-      { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "onyx.document.delete", arguments: { path: "index.md" } } },
+      { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "onyx.document.delete", arguments: { path: "index.md", actor: "process:mcp-update" } } },
     ]);
-    expect(responses[0].result.serverInfo.version).toBe("0.1.20");
+    expect(responses[0].result.serverInfo.version).toBe("0.1.21");
     expect(responses[0].result.capabilities.okf).toMatchObject({ reads: ["0.1", "0.2"], authors: "0.2" });
     const tools = responses[1].result.tools as Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
     const create = tools.find((tool) => tool.name === "onyx.document.create");
@@ -53,7 +53,7 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
     });
     expect(tools.some((tool) => /migrat/i.test(tool.name))).toBe(false);
     expect(responses[2].error.data.code).toBe("actor_required");
-    expect(responses[2].error.message).toBe("An explicit OKF actor is required for v0.2 authoring.");
+    expect(responses[2].error.message).toBe("An explicit actor is required for governed writes.");
     expect(responses[3].error).toMatchObject({
       code: -32000,
       message: 'Actor "Claude-Project-Manager" is not valid. Use human:<name>, process:<name>, or <tool>/<version>.',
@@ -89,9 +89,14 @@ describe("standalone OKF v0.2 agent authoring smoke", () => {
 
     const updateRecords = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8"))
       .trim().split("\n").map((line) => JSON.parse(line))
-      .filter((record) => record.operation === "document.update");
+      .filter((record) => record.operation === "document.update" && record.result === "ok");
     expect(updateRecords).toHaveLength(4);
     expect(updateRecords.at(-1).removedFields).toEqual(["resource", "tags"]);
+    const rejectedUpdates = (await readFile(path.join(root, ".onyx-agent-audit.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line))
+      .filter((record) => record.operation === "document.update" && record.result === "error");
+    expect(rejectedUpdates).toHaveLength(4);
+    expect(rejectedUpdates.every((record) => record.actor === "process:mcp-update" && record.code === "metadata_invalid")).toBe(true);
   });
 });
 
