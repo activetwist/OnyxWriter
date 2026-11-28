@@ -3,10 +3,12 @@ import readline from "node:readline";
 import {
   bundleInfo,
   checkLinks,
+  changesSince,
   createDocument,
   deletePath,
   graphSummary,
   importAsset,
+  impactSince,
   listBundleTree,
   movePath,
   OnyxCoreError,
@@ -77,6 +79,12 @@ const tools = [
   tool("onyx.index.refresh", "Refresh deterministic managed index blocks.", {}),
   tool("onyx.links.check", "Return internal/external/broken link summary.", {}),
   tool("onyx.graph.export", "Return graph nodes and edges.", {}),
+  tool("onyx.changes", "Return ordered recorded bundle changes after an ISO datetime or opaque caller-owned cursor.", {
+    since: stringSchema("ISO datetime for the first drain or opaque nextCursor from a prior drain."),
+  }, ["since"]),
+  tool("onyx.impact", "Return recorded changes joined to current inbound bundle graph edges.", {
+    since: stringSchema("ISO datetime for the first drain or opaque nextCursor from a prior drain."),
+  }, ["since"]),
 ];
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
@@ -135,6 +143,8 @@ async function callTool(name, args) {
     : name === "onyx.index.refresh" ? await refreshManagedIndexes(root, { caller: "mcp" })
     : name === "onyx.links.check" ? await checkLinks(root)
     : name === "onyx.graph.export" ? await graphSummary(root)
+    : name === "onyx.changes" ? await changesSince(root, args.since)
+    : name === "onyx.impact" ? await impactSince(root, args.since)
     : undefined;
   if (result === undefined) throw rpcError(-32602, `Unknown tool: ${name}`);
   return textResult(result);

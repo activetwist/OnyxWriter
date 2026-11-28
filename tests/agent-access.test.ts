@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -70,7 +70,7 @@ describe("governed Onyx agent access", () => {
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       ok: true,
-      application: { name: "Onyx Writer", version: "0.1.19" },
+      application: { name: "Onyx Writer", version: "0.1.20" },
       okf: { reads: ["0.1", "0.2"], authors: "0.2", preservesUnknownFrontmatter: true, explicitActorRequired: true },
     });
   });
@@ -269,6 +269,62 @@ describe("governed Onyx agent access", () => {
     expect(JSON.parse(cli.stderr)).toMatchObject({ ok: false, code: "reserved" });
   });
 
+  it("returns identical change navigation JSON through CLI and MCP with interoperable cursors", async () => {
+    const root = await tempBundle();
+    await writeFile(path.join(root, "target.md"), "---\ntype: note\ntitle: Target\n---\n\n# Target\n", "utf8");
+    await writeFile(path.join(root, "ref.md"), "---\ntype: note\ntitle: Ref\n---\n\n# Ref\n\nSee [Target](target.md).\n", "utf8");
+    await writeFile(path.join(root, ".onyx-agent-audit.jsonl"), [
+      { timestamp: "2026-08-19T10:00:00.000Z", caller: "core", operation: "index.refresh", path: "", result: "ok" },
+      { timestamp: "2026-08-19T10:00:00.000Z", caller: "cli", operation: "document.update", path: "target.md", result: "ok" },
+      { timestamp: "2026-08-19T10:00:01.000Z", caller: "mcp", operation: "path.move", path: "old.md", targetPath: "target.md", result: "ok" },
+      { timestamp: "2026-08-19T10:00:02.000Z", caller: "cli", operation: "path.delete", path: "deleted.md", result: "ok" },
+    ].map((record) => JSON.stringify(record)).join("\n") + "\n", "utf8");
+    const since = "2026-08-19T09:00:00Z";
+
+    const cliChanges = JSON.parse((await runNode(["bin/onyx.mjs", "changes", "--root", root, "--since", since, "--json"])).stdout);
+    const cliImpact = JSON.parse((await runNode(["bin/onyx.mjs", "impact", "--root", root, "--since", since, "--json"])).stdout);
+    const responses = await runMcp(root, [
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "onyx.changes", arguments: { since } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.impact", arguments: { since } } },
+    ]);
+    const listed = (responses[0] as { result: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> } }).result.tools;
+    expect(listed).toHaveLength(15);
+    for (const name of ["onyx.changes", "onyx.impact"]) {
+      expect(listed.find((tool) => tool.name === name)?.inputSchema).toMatchObject({
+        required: ["since"],
+        additionalProperties: false,
+        properties: { since: { type: "string" } },
+      });
+    }
+    expect(parseMcpText(responses[1])).toEqual(cliChanges);
+    expect(parseMcpText(responses[2])).toEqual(cliImpact);
+    expect(cliChanges.counts).toEqual({ total: 4, substantive: 3, maintenance: 1 });
+    expect(cliImpact.changes.find((change: { operation: string }) => change.operation === "path.move").inbound).toEqual([
+      expect.objectContaining({ sourcePath: "ref.md", matchedPath: "target.md", relation: "references" }),
+    ]);
+
+    await appendFile(path.join(root, ".onyx-agent-audit.jsonl"), `${JSON.stringify({
+      timestamp: "2026-08-19T10:00:03.000Z", caller: "mcp", operation: "document.update", path: "target.md", result: "ok",
+    })}\n`, "utf8");
+    const nextCli = JSON.parse((await runNode(["bin/onyx.mjs", "changes", "--root", root, "--since", cliChanges.nextCursor, "--json"])).stdout);
+    const nextMcp = await runMcp(root, [
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.changes", arguments: { since: cliChanges.nextCursor } } },
+    ]);
+    expect(parseMcpText(nextMcp[0])).toEqual(nextCli);
+    expect(nextCli.changes.map((change: { operation: string }) => change.operation)).toEqual(["document.update"]);
+  });
+
+  it("requires --since and reports typed invalid change-navigation input", async () => {
+    const root = await tempBundle();
+    const missing = await runNode(["bin/onyx.mjs", "changes", "--root", root, "--json"]);
+    expect(missing.status).toBe(64);
+    expect(JSON.parse(missing.stderr)).toMatchObject({ code: "usage" });
+    const invalid = await runNode(["bin/onyx.mjs", "impact", "--root", root, "--since", "not-a-date", "--json"]);
+    expect(invalid.status).toBe(1);
+    expect(JSON.parse(invalid.stderr)).toMatchObject({ code: "since_invalid" });
+  });
+
   it("serves MCP stdio tool calls without opening a server", async () => {
     const root = await tempBundle();
     const proc = spawn(process.execPath, ["src/mcp/onyx-mcp.mjs", "--root", root], {
@@ -324,6 +380,29 @@ async function waitFor(predicate: () => boolean): Promise<void> {
     if (Date.now() - started > 3000) throw new Error("Timed out waiting for MCP response.");
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
+}
+
+async function runMcp(root: string, requests: unknown[]): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, ["src/mcp/onyx-mcp.mjs", "--root", root], { cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"] });
+    const responses: unknown[] = [];
+    let stderr = "";
+    proc.stdout.setEncoding("utf8");
+    proc.stderr.setEncoding("utf8");
+    proc.stdout.on("data", (chunk) => {
+      for (const line of String(chunk).split("\n").filter(Boolean)) responses.push(JSON.parse(line));
+      if (responses.length === requests.length) {
+        proc.kill();
+        resolve(responses);
+      }
+    });
+    proc.stderr.on("data", (chunk) => (stderr += String(chunk)));
+    proc.on("error", reject);
+    proc.on("close", (code) => {
+      if (responses.length < requests.length) reject(new Error(`MCP closed ${code}: ${stderr}`));
+    });
+    proc.stdin.end(`${requests.map((request) => JSON.stringify(request)).join("\n")}\n`);
+  });
 }
 
 function parseMcpText(response: unknown): Record<string, unknown> {

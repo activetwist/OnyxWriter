@@ -4,7 +4,7 @@
 
 It is designed for agent IDEs that support MCP. The sidecar is launched by the agent client and communicates over stdio only. It does not open a localhost port, run as a background server, or expose raw filesystem writes.
 
-MCP initialize reports application version `0.1.19` and `capabilities.okf` with reads `0.1`/`0.2`, authors `0.2`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
+MCP initialize reports application version `0.1.20` and `capabilities.okf` with reads `0.1`/`0.2`, authors `0.2`, unknown-frontmatter preservation, and explicit-actor requirements. `onyx.bundle.info` separately identifies the configured bundle declaration.
 
 ## Example Configuration
 
@@ -62,6 +62,8 @@ The sidecar exposes governed tools:
 - `onyx.index.refresh`
 - `onyx.links.check`
 - `onyx.graph.export`
+- `onyx.changes`
+- `onyx.impact`
 
 Tool inputs are schema-bound and bundle-relative unless a source asset path is explicitly requested. Mutating tools reject unsafe paths, reserved concept-file misuse, and stale writes where preconditions are supplied.
 
@@ -72,6 +74,16 @@ The create/update schemas expose actor, resource, tags, generated, verified, sou
 For `onyx.document.update`, existing `resource`, `tags`, `verified`, `sources`, `usage_window`, `status`, and `stale_after` survive when incoming full-document frontmatter omits them. Incoming values then explicit metadata arguments take precedence, and `generated` is always refreshed. The update schema accepts `unset` as a unique array containing those seven canonical names. Unknown, duplicate, `generated`, or supplied-and-cleared fields fail with `metadata_invalid` before mutation.
 
 Actor identities use `human:<name>`, `process:<name>`, or `<tool>/<version>` with no surrounding whitespace. A missing or empty actor returns `error.data.code: "actor_required"`; a supplied malformed actor returns `error.data.code: "actor_invalid"`, and `error.data.actor` contains the exact rejected input. Clients should branch on that typed data rather than parsing human-readable message text.
+
+## Change Navigation Tools
+
+`onyx.changes` and `onyx.impact` each require one string argument, `since`. Supply an ISO datetime for a first drain, then retain and reuse the returned opaque `nextCursor` in that consumer's own state. No bundle-owned cursor registry, notification, subscription, watcher, or webhook is created.
+
+`onyx.changes` returns the same `{ ok, since, changes, counts, nextCursor }` object as CLI `onyx changes --json`. It reads complete audit records directly, keeps append order, includes moves and deletes, and classifies `index.refresh` as maintenance without dropping it from cursor progression. `actor` is the recorded audit `caller` surface and is accompanied by `actorSource: "audit.caller"`; it is not OKF document authorship.
+
+`onyx.impact` returns the same object as CLI `onyx impact --json`, adding current inbound `references` edges and `impactMode: "current-graph"`. Deleted paths can have surviving broken-link impact; moved/folder paths consider target and descendant paths. System indexes remain visible with `sourceKind: "system"`. Historical graph state is not reconstructed.
+
+Cursors are exact stream positions rather than timestamps. Invalid, cross-bundle, replaced, or truncated cursors fail with typed errors instead of restarting. A partial trailing audit append remains unconsumed until complete. These semantics live in the shared core, so CLI cursors interoperate with MCP and vice versa.
 
 ## Security Model
 

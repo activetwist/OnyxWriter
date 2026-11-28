@@ -65,10 +65,21 @@ function verifyRuntime(target) {
     assertSuccess(validation, "onyx bundle validate");
     if (!JSON.parse(validation.stdout).ok) throw new Error("Compiled CLI fixture validation did not report ok=true.");
 
+    const changes = spawnSync(cli, ["changes", "--root", fixture, "--since", "2026-01-01T00:00:00Z", "--json"], {
+      cwd: "/tmp", env: sanitizedEnv, encoding: "utf8", timeout: 30_000,
+    });
+    assertSuccess(changes, "onyx changes");
+    const changePayload = JSON.parse(changes.stdout);
+    if (!changePayload.ok || changePayload.counts?.total !== 0 || !changePayload.nextCursor) {
+      throw new Error("Compiled CLI change query did not return an empty cursor-bearing feed.");
+    }
+
     const requests = [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "onyx.bundle.info", arguments: {} } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "onyx.changes", arguments: { since: changePayload.nextCursor } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "onyx.impact", arguments: { since: changePayload.nextCursor } } },
     ];
     const response = spawnSync(mcp, ["--root", fixture], {
       cwd: "/tmp",
@@ -79,10 +90,16 @@ function verifyRuntime(target) {
     });
     assertSuccess(response, "onyx-mcp smoke");
     const messages = response.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    if (messages.length !== 3) throw new Error(`Expected 3 MCP responses; received ${messages.length}.`);
+    if (messages.length !== 5) throw new Error(`Expected 5 MCP responses; received ${messages.length}.`);
     if (messages[0]?.result?.serverInfo?.version !== packageMetadata.version) throw new Error("MCP version does not match application version.");
-    if (messages[1]?.result?.tools?.length !== 13) throw new Error(`Expected 13 MCP tools; received ${messages[1]?.result?.tools?.length ?? 0}.`);
+    if (messages[1]?.result?.tools?.length !== 15) throw new Error(`Expected 15 MCP tools; received ${messages[1]?.result?.tools?.length ?? 0}.`);
     if (!messages[2]?.result?.content?.[0]?.text) throw new Error("MCP read-only tool call returned no text content.");
+    const mcpChanges = JSON.parse(messages[3]?.result?.content?.[0]?.text ?? "{}");
+    const mcpImpact = JSON.parse(messages[4]?.result?.content?.[0]?.text ?? "{}");
+    if (mcpChanges.counts?.total !== 0 || mcpChanges.nextCursor !== changePayload.nextCursor) throw new Error("MCP cursor continuation did not preserve the empty change feed.");
+    if (mcpImpact.counts?.total !== 0 || mcpImpact.nextCursor !== changePayload.nextCursor || mcpImpact.impactMode !== "current-graph") {
+      throw new Error("MCP impact cursor continuation did not preserve the empty current-graph feed.");
+    }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

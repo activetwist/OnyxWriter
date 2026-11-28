@@ -12,7 +12,7 @@ describe("AboutDialog OKF capability matrix", () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(React.createElement(AboutDialog, { open: true, onClose: vi.fn(), bundleDeclaredVersion: declared })));
-    expect(host.textContent).toContain("0.1.19");
+    expect(host.textContent).toContain("0.1.20");
     expect(host.textContent).toContain("ReadsOKF 0.1, 0.2");
     expect(host.textContent).toContain("AuthorsOKF 0.2");
     expect(host.textContent).toContain(`This bundle declares${declared}`);

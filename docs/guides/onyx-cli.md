@@ -9,7 +9,7 @@ Reads: OKF 0.1, 0.2
 Authors: OKF 0.2
 ```
 
-`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.19` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
+`onyx --version` prints the exact application version for machine checks. `onyx version --json` returns application version `0.1.20` plus the OKF capability object. `onyx bundle info --json` reports the active bundle as `0.1`, `0.2`, `undeclared`, or `unknown` separately from tool capabilities.
 
 ## Examples
 
@@ -89,6 +89,36 @@ Export graph data:
 ```sh
 npm run onyx -- graph export --root .plandocs --json
 ```
+
+## Change Navigation
+
+Drain recorded changes after an initial ISO datetime:
+
+```sh
+onyx changes --root .plandocs --since 2026-08-19T00:00:00Z --json
+```
+
+The result is `{ ok, since, changes, counts, nextCursor }`. Changes remain in audit append order, newest last. Each entry includes `caller`, a matching `actor` value with `actorSource: "audit.caller"`, `operation`, `path`, optional `targetPath`, and `classification`. The actor is the recorded CLI/MCP/core/operator surface; it is not an inferred OKF author identity.
+
+`index.refresh` is classified as `maintenance`; other recorded operations are `substantive`. Maintenance records remain in `changes` and advance the cursor, while `counts` makes the noise separable. Completeness is bounded to complete entries present in `.onyx-agent-audit.jsonl`—the query never scans documents to infer deleted or moved history.
+
+Keep `nextCursor` in each consumer's own state and use it for the next drain:
+
+```sh
+onyx changes --root .plandocs --since 'onyx-change-v1.…' --json
+```
+
+The cursor is opaque and exact. Do not decode or synthesize it. An ISO value is a strict chronological `after` filter for the first drain; a cursor is the lossless continuation mechanism when audit timestamps collide.
+
+Join the same changes to current inbound links:
+
+```sh
+onyx impact --root .plandocs --since 'onyx-change-v1.…' --json
+```
+
+Impact retains the change-feed fields and adds `inbound` per change plus `impactMode: "current-graph"`. It includes current normal and broken links, matches both move origin/target paths and folder descendants, and labels system `index.md` sources separately. It reports what points at the changed paths now, not what pointed at them historically.
+
+Both queries are read-only. They do not append an audit event, persist cursors, refresh indexes, open a watcher, or alter validation.
 
 ## Exit Codes
 

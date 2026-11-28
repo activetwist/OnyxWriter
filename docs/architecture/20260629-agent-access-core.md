@@ -20,6 +20,7 @@ Both surfaces must route through the same bundle rules. They are not raw filesys
 | Assets | Image assets are constrained to supported image extensions and bundle-local paths |
 | Write preconditions | CLI/MCP document updates accept hash/mtime preconditions and return conflicts instead of silent overwrites |
 | Audit | CLI/MCP writes append metadata-only records to `.onyx-agent-audit.jsonl` |
+| Change navigation | `src/lib/onyx-core/changeNavigation.mjs` owns audit cursors, maintenance classification, current-graph impact joins, and the single relation-name mapping |
 
 ## Runtime Shape
 
@@ -33,6 +34,29 @@ flowchart TD
 ```
 
 The desktop app remains lightweight. No localhost HTTP server, background daemon, or remote listener is introduced in this milestone.
+
+## Change Navigation Flow
+
+```mermaid
+flowchart LR
+  Consumer[Session-driven consumer] -->|ISO or saved cursor| Query[Shared change navigation]
+  Audit[Append-only agent audit] --> Query
+  Graph[Current bundle graph] --> Impact[Impact join]
+  Query --> Changes[Ordered recorded changes]
+  Query -->|changed paths| Impact
+  Impact --> Result[Current inbound documents]
+  Changes --> Cursor[Opaque next cursor]
+  Result --> Cursor
+  Cursor -->|consumer retains| Consumer
+```
+
+`changesSince` reads complete JSONL records directly; it never reconstructs mutations from current documents. Its cursor binds an exact complete-record byte position to the real bundle root and the audit prefix at that position. This avoids timestamp collisions, detects replacement or truncation, and leaves an incomplete trailing append for the next drain.
+
+`impactSince` joins those recorded paths to the graph as it exists when queried. Moves consider both origin and target, folder changes match path-segment descendants, and surviving references to deleted paths arrive through broken-link edges. The result is deliberately not a historical graph reconstruction.
+
+The immutable relation mapping in `changeNavigation.mjs` is the sole translation from graph edge kinds to agent-facing relation names. Current `link` and `broken-link` edges map to `references`; structural `contains` edges are not document dependencies. Future PROD-8 relations extend this mapping rather than rewriting the join.
+
+Audit `caller` is exposed as the recorded actor surface with `actorSource: audit.caller`. It is not an inferred OKF author identity. Completeness means every complete record present in the agent audit; desktop/manual writes and unrecorded secondary rewrites remain outside that authority.
 
 ## Drift Risks
 

@@ -3,10 +3,12 @@ import { readFile } from "node:fs/promises";
 import {
   bundleInfo,
   checkLinks,
+  changesSince,
   createDocument,
   deletePath,
   graphSummary,
   importAsset,
+  impactSince,
   listBundleTree,
   movePath,
   OnyxCoreError,
@@ -105,6 +107,8 @@ async function dispatch({ positionals, flags }) {
     return restoreOkfMigration(requireFlag(flags, "recovery-dir"), requireFlag(flags, "target"));
   }
   const root = requireRoot(flags);
+  if (group === "changes" && action === undefined) return changesSince(root, requireFlag(flags, "since"));
+  if (group === "impact" && action === undefined) return impactSince(root, requireFlag(flags, "since"));
   if (group === "bundle" && action === "info") return bundleInfo(root);
   if (group === "bundle" && action === "tree") return listBundleTree(root, { includeOtherFiles: Boolean(flags.all) });
   if (group === "bundle" && action === "validate") return validateBundle(root);
@@ -263,6 +267,8 @@ Usage:
   onyx bundle info --root .plandocs [--json]
   onyx bundle tree --root .plandocs [--json]
   onyx bundle validate --root .plandocs [--json]
+  onyx changes --root .plandocs --since <ISO|cursor> [--json]
+  onyx impact --root .plandocs --since <ISO|cursor> [--json]
   onyx doc create --root .plandocs --path notes/example.md --type note --title "Example" --actor human:you
   onyx doc read --root .plandocs --path notes/example.md [--json]
   onyx doc update --root .plandocs --path notes/example.md --content-file update.md --actor human:you [--expected-hash HASH] [--unset FIELD ...]
@@ -298,5 +304,10 @@ OKF v0.2 metadata flags:
   --usage-window-json JSON --status draft|stable|deprecated --stale-after YYYY-MM-DD
   Update-only clear: repeat --unset FIELD for resource, tags, verified, sources,
   usage_window, status, or stale_after. generated is always refreshed and cannot be cleared.
+
+Change navigation:
+  --since accepts an ISO datetime for the first drain or the opaque nextCursor returned by a prior drain.
+  Consumers retain their own cursors. actor is the recorded audit caller surface, not OKF authorship.
+  index.refresh is classified as maintenance. Impact joins changes to the current graph, not historical state.
 `;
 }

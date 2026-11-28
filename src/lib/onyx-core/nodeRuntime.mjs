@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
+import { AGENT_AUDIT_LOG, joinCurrentImpact, queryRecordedChanges } from "./changeNavigation.mjs";
 
-export const AGENT_AUDIT_LOG = ".onyx-agent-audit.jsonl";
+export { AGENT_AUDIT_LOG } from "./changeNavigation.mjs";
 export const INDEX_MANAGED_START = "<!-- onyxwriter:index:start -->";
 export const INDEX_MANAGED_END = "<!-- onyxwriter:index:end -->";
 
@@ -101,6 +102,24 @@ export async function validateBundle(root) {
     diagnostics,
     documents,
   };
+}
+
+export async function changesSince(root, since) {
+  const rootPath = await ensureRoot(root);
+  try {
+    return await queryRecordedChanges(rootPath, since);
+  } catch (error) {
+    if (error && typeof error.code === "string") {
+      throw new OnyxCoreError(error.code, error instanceof Error ? error.message : String(error), error.details ?? {});
+    }
+    throw error;
+  }
+}
+
+export async function impactSince(root, since) {
+  const changes = await changesSince(root, since);
+  const graph = await graphSummary(root);
+  return joinCurrentImpact(changes, graph);
 }
 
 export async function readDocument(root, relativePath) {

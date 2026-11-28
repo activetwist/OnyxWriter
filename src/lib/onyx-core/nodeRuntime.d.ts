@@ -52,9 +52,53 @@ export interface DocumentMutationResult {
   document: ReadDocumentResult;
 }
 
+export interface RecordedChange {
+  timestamp: string;
+  caller: string;
+  actor: string;
+  actorSource: "audit.caller";
+  operation: string;
+  path: string;
+  targetPath?: string;
+  classification: "substantive" | "maintenance";
+  result?: unknown;
+  code?: unknown;
+  removedFields?: unknown;
+}
+
+export interface ChangeQueryResult {
+  ok: true;
+  since: { kind: "iso" | "cursor"; value: string };
+  changes: RecordedChange[];
+  counts: { total: number; substantive: number; maintenance: number };
+  nextCursor: string;
+}
+
+export interface InboundImpact {
+  sourcePath: string;
+  sourceKind: "document" | "system";
+  targetPath: string;
+  relation: string;
+  graphEdgeKind: string;
+  matchedPath: string;
+  label?: string;
+  broken?: boolean;
+}
+
+export interface ImpactChange extends RecordedChange {
+  inbound: InboundImpact[];
+}
+
+export interface ImpactQueryResult extends Omit<ChangeQueryResult, "changes"> {
+  changes: ImpactChange[];
+  impactMode: "current-graph";
+}
+
 export function bundleInfo(root: string): Promise<Record<string, unknown>>;
 export function listBundleTree(root: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export function validateBundle(root: string): Promise<{ ok: boolean; diagnostics: Array<Record<string, unknown>> }>;
+export function changesSince(root: string, since: string): Promise<ChangeQueryResult>;
+export function impactSince(root: string, since: string): Promise<ImpactQueryResult>;
 export function readDocument(root: string, relativePath: string): Promise<ReadDocumentResult>;
 export function createDocument(root: string, relativePath: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export function updateDocument(root: string, relativePath: string, contents: string, options?: UpdateDocumentOptions): Promise<DocumentMutationResult>;

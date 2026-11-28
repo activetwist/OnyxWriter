@@ -2,6 +2,10 @@
 
 All notable user-visible changes to Onyx Writer are recorded here. New release work must add a concise entry before publication.
 
+## 0.1.20
+
+- Add replayable audit-backed `changes` queries and current inbound-link `impact` queries through identical CLI/MCP surfaces, with caller-owned exact cursors, maintenance classification, and a centralized relation mapping.
+
 ## 0.1.19
 
 - Preserve non-managed frontmatter during standard-directory CLI and MCP updates, expose structured reads, and require an explicit audited operation to clear managed metadata.
