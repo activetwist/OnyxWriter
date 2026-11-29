@@ -6,7 +6,7 @@ The app also includes a JSONM design-system runtime. JSONM definitions are valid
 
 ## Status
 
-Onyx Writer `0.1.22` is the current local development line. It adds OKF v0.3 reading, authoring, validation, and an explicit 0.2-to-0.3 migration on top of the 0.1.21 actor-accurate audit chain. Public `v0.1.19` remains source-only, and `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. The local 0.1.22 build is ad-hoc signed and is not a public updater artifact. Keep backups of important bundles and treat every line as early software.
+Onyx Writer `0.1.22` is the current public source release. It adds OKF v0.3 reading, authoring, validation, and an explicit 0.2-to-0.3 migration on top of the 0.1.20 change navigation and 0.1.21 actor-accurate audit records, and updates the editor dependencies to clear high-severity security advisories. `v0.1.22` does not publish application binaries or updater artifacts. `v0.1.15-alpha` remains the latest prebuilt and updater-enabled public release. Keep backups of important bundles and treat every line as early software.
 
 OKF capability matrix:
 
@@ -34,9 +34,9 @@ OKF capability matrix:
 
 ## Distribution
 
-The `v0.1.19` prerelease is source-only. Its manually attached release assets are a deterministic source archive and `SHA256SUMS`; generated source links may also appear in the GitHub interface. Do not treat locally built, ad-hoc-signed applications as release assets or updater candidates.
+The `v0.1.22` prerelease is source-only, like `v0.1.19` before it. Its manually attached release assets are a deterministic source archive and `SHA256SUMS`; generated source links may also appear in the GitHub interface. Do not treat locally built, ad-hoc-signed applications as release assets or updater candidates.
 
-To build the public `0.1.19` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md). The unpushed 0.1.22 development line uses the same process from its exact contracted commit.
+To build the public `0.1.22` source locally, follow [Setup](#setup) and [Desktop Packaging](docs/release/desktop-packaging.md).
 
 The `v0.1.15-alpha` GitHub release includes:
 
@@ -51,7 +51,7 @@ The `v0.1.15-alpha` GitHub release includes:
 
 The macOS app is not signed or notarized yet, so macOS may show a warning on first launch. Linux AppImage builds are not part of this alpha.
 
-`v0.1.15-alpha` remains discoverable from prior updater-enabled builds through its signed macOS and Windows updater paths. Linux DEB/RPM packages remain manual update assets. The source-only `v0.1.19` release does not replace `latest.json` or participate in that updater channel. See [docs/release/auto-updates.md](docs/release/auto-updates.md).
+`v0.1.15-alpha` remains discoverable from prior updater-enabled builds through its signed macOS and Windows updater paths. Linux DEB/RPM packages remain manual update assets. The source-only `v0.1.19` and `v0.1.22` releases do not replace `latest.json` or participate in that updater channel. See [docs/release/auto-updates.md](docs/release/auto-updates.md).
 
 ## Setup
 
@@ -60,7 +60,7 @@ Source builds are verified with Node.js 24.17.0 LTS, npm 11.13.0, and Rust 1.97.
 ```sh
 git clone https://github.com/activetwist/OnyxWriter.git
 cd OnyxWriter
-git checkout v0.1.19
+git checkout v0.1.22
 npm ci
 ```
 
@@ -175,7 +175,7 @@ This product repository intentionally excludes local planning/runtime material s
 - Complex Markdown should be reviewed or edited in Raw mode when the validation/confidence rail says so.
 - macOS builds are unsigned and not notarized.
 - Linux AppImage packaging is not available yet.
-- Local 0.1.22 is not published; `v0.1.19` remains the public source-only line and `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
+- `v0.1.22` is source-only; `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
 - Existing Windows x64 and Windows ARM64 packages should still be treated as alpha packages.
 - Protected bundle storage is still experimental; keep recoverable backups while the alpha line matures.
 - There is no cloud sync, account system, collaboration, or hosted storage.

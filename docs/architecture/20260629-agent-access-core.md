@@ -67,7 +67,7 @@ flowchart LR
 
 `impactSince` joins those recorded paths to the graph as it exists when queried. Moves consider both origin and target, folder changes match path-segment descendants, and surviving references to deleted paths arrive through broken-link edges. The result is deliberately not a historical graph reconstruction.
 
-The immutable relation mapping in `changeNavigation.mjs` is the sole translation from graph edge kinds to agent-facing relation names. Current `link` and `broken-link` edges map to `references`; structural `contains` edges are not document dependencies. Future PROD-8 relations extend this mapping rather than rewriting the join.
+The immutable relation mapping in `changeNavigation.mjs` is the sole translation from graph edge kinds to agent-facing relation names. Current `link` and `broken-link` edges map to `references`; structural `contains` edges are not document dependencies. Future relations extend this mapping rather than rewriting the join.
 
 For records written by 0.1.21 and later, `caller` identifies transport (`cli`, `mcp`, `core`, or `operator`) and `actor` identifies the validated acting identity. Change navigation exposes that identity with `actorSource: audit.actor`. Pre-0.1.21 records have no recoverable actor; they remain byte-for-byte unchanged and normalize to `actor: null` with `actorSource: legacy-unavailable`. Caller is never copied into actor.
 

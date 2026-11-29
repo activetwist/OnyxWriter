@@ -5,6 +5,8 @@ All notable user-visible changes to Onyx Writer are recorded here. New release w
 ## 0.1.22
 
 - Read and author OKF v0.3 (declared 0.2 bundles keep their declaration and governed authoring); refuse provenance-less concept writes into unknown versions; parse links per OKF v0.3 §6 and CommonMark (no `../` abort, percent-encoding, reference links, code excluded, wikilink warning); add path-field graph edges and strict `superseded_by` checks; write `* [title](target) - description` index entries and never index dot directories; exit nonzero when `validate` or `links check` fails; add a recoverable 0.2-to-0.3 `onyx migrate` step.
+- Update Tiptap to 3.35.1 and take in-range fixes for Vite, ProseMirror, Browserslist, and source-map-js, clearing all high-severity npm advisories.
+- Publish 0.1.20 through 0.1.22 as the source-only `v0.1.22` prerelease; no application binary or updater artifact is published.
 
 ## 0.1.21
 

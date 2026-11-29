@@ -4,10 +4,10 @@ ROU-078 moves Onyx Writer 0.1.22 to reading OKF 0.1, 0.2, and 0.3 and authoring 
 
 ## Strict reading
 
-This estate runs OKF more strictly than the spec requires. Two standing rulings from Stanton govern it:
+Onyx Writer runs OKF more strictly than the spec requires. Two standing rules govern it:
 
 - **The validator is gospel.** When a corpus and the Onyx validator disagree, the corpus changes.
-- **MAY reads WILL.** Where the spec grants latitude, Onyx keeps the stricter check. Relaxing a check is a decision Stanton makes; it is never justified as conformance.
+- **MAY reads WILL.** Where the spec grants latitude, Onyx keeps the stricter check. Relaxing a check is a deliberate product decision; it is never justified as conformance.
 
 Where v0.3 *tightens* a rule, Onyx adopts it. Where v0.3 is *more permissive* than Onyx, Onyx keeps its stricter behavior. The table lists every such clause, with what Onyx does today.
 

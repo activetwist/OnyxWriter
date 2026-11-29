@@ -12,7 +12,7 @@ https://github.com/activetwist/OnyxWriter/releases/latest/download/latest.json
 
 That file is expected to describe the latest signed updater artifact for the current platform. GitHub Release installer assets and updater payload assets are related but not identical.
 
-`v0.1.19` is source-only. Local 0.1.22 is unpushed and ad-hoc signed. Neither publishes or replaces `latest.json`, publishes installer/updater assets, or becomes discoverable through the in-app updater. `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
+`v0.1.19` and `v0.1.22` are source-only. Neither publishes or replaces `latest.json`, publishes installer/updater assets, or becomes discoverable through the in-app updater. `v0.1.15-alpha` remains the latest prebuilt/updater-enabled release.
 
 Manual install assets:
 

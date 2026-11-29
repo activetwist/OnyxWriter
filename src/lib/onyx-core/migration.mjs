@@ -301,7 +301,7 @@ function transformPlanFields(transform) {
 }
 
 /**
- * Stanton's recoverability rule, mechanized for git-tracked bundles: record HEAD in the plan and refuse a dirty tree.
+ * The recoverability rule, mechanized for git-tracked bundles: record HEAD in the plan and refuse a dirty tree.
  * Returns null when the root is not inside a git work tree (or git is unavailable).
  */
 function requireCleanGitState(rootPath) {
